@@ -3,6 +3,7 @@ import os
 import re
 import secrets
 from dataclasses import dataclass, field
+from typing import Literal
 
 import cv2
 import numpy as np
@@ -23,10 +24,24 @@ from scoreform.module_errors import (
     ScoreFormPageScoringError,
     ScoreFormQrDiagnosticWriteError,
 )
+from scoreform.qr_zxing_fallback import decode_qr_with_zxing
 
 CORNER_ZONE_FRACTION = 0.22
 MIN_REGISTRATION_SIZE_RATIO = 0.65
 MAX_REGISTRATION_SIZE_RATIO = 4.0
+_MAX_UPSCALE_PIXELS = 12_000_000
+
+
+@dataclass(frozen=True, slots=True)
+class PageOrientationDecision:
+    """Authoritative physical orientation decision for a registration-warped page."""
+
+    status: Literal["upright", "rotated_180", "uncertain", "contradictory"]
+    rotation_degrees: int | None
+    source: str
+    qr_orientations: tuple[int, ...] = ()
+    upright_border_score: float = 0.0
+    rotated_border_score: float = 0.0
 
 @dataclass
 class ManualScoringFailure:
@@ -341,6 +356,233 @@ def _score_image_diagnostic_identity(
     return source_sha256, source_page_number, page_id
 
 
+def _decode_small_qr_region_payloads(crop: np.ndarray) -> set[str]:
+    """Decode all distinct raw QR texts from a bounded QR-region crop."""
+    if (
+        not isinstance(crop, np.ndarray)
+        or crop.size == 0
+        or crop.dtype != np.uint8
+        or crop.ndim not in (2, 3)
+    ):
+        return set()
+    discovered: set[str] = set()
+    gray = _as_grayscale(crop)
+    otsu = cv2.threshold(
+        cv2.GaussianBlur(gray, (3, 3), 0),
+        0,
+        255,
+        cv2.THRESH_BINARY | cv2.THRESH_OTSU,
+    )[1]
+    candidates: list[np.ndarray] = [crop, otsu]
+    if crop.shape[0] * crop.shape[1] * 4 <= _MAX_UPSCALE_PIXELS:
+        candidates.append(
+            cv2.resize(crop, None, fx=2.0, fy=2.0, interpolation=cv2.INTER_NEAREST)
+        )
+
+    zxing_available = True
+    for candidate in candidates:
+        try:
+            detector = cv2.QRCodeDetector()
+            ok, multi_values, _, _ = detector.detectAndDecodeMulti(candidate)
+            if ok and multi_values:
+                for value in multi_values:
+                    if isinstance(value, str) and value:
+                        discovered.add(value)
+            else:
+                single, _, _ = detector.detectAndDecode(candidate)
+                if single:
+                    discovered.add(single)
+        except Exception:
+            pass
+        if zxing_available:
+            try:
+                zx = decode_qr_with_zxing(candidate)
+            except Exception:
+                zx = None
+            if zx is not None:
+                if zx.status == "unavailable":
+                    zxing_available = False
+                elif zx.has_candidates:
+                    discovered.update(zx.payload_texts)
+        if len(discovered) > 1:
+            return discovered
+    return discovered
+
+
+def _box_border_alignment_score(
+    warped_thresh: np.ndarray,
+    layout: AnswerSheetLayout,
+    question_count: int,
+) -> float:
+    """Measure printed choice-box perimeter ink alignment independently of student marks.
+
+    Because answer sheets always print black rectangular outlines at exact
+    template box coordinates (and those coordinates are strongly asymmetric
+    under 180-degree rotation), perimeter ink alignment establishes orientation
+    even on completely blank sheets without consulting the answer key or
+    preferring filled bubbles.
+    """
+    h, w = warped_thresh.shape[:2]
+    slots = layout.question_slots[: max(1, min(question_count, len(layout.question_slots)))]
+    edge_scores: list[float] = []
+    band = 2
+    for slot in slots:
+        for box in slot.boxes:
+            x1 = max(0, box.x - band)
+            x2 = min(w, box.x + box.size + band + 1)
+            y1 = max(0, box.y - band)
+            y2 = min(h, box.y + box.size + band + 1)
+            if x2 <= x1 or y2 <= y1:
+                continue
+            top_edge = warped_thresh[
+                max(0, box.y - band) : min(h, box.y + band + 1),
+                box.x : min(w, box.x + box.size),
+            ]
+            bottom_edge = warped_thresh[
+                max(0, box.y + box.size - band) : min(h, box.y + box.size + band + 1),
+                box.x : min(w, box.x + box.size),
+            ]
+            left_edge = warped_thresh[
+                box.y : min(h, box.y + box.size),
+                max(0, box.x - band) : min(w, box.x + band + 1),
+            ]
+            right_edge = warped_thresh[
+                box.y : min(h, box.y + box.size),
+                max(0, box.x + box.size - band) : min(w, box.x + box.size + band + 1),
+            ]
+            hits = 0
+            for strip, axis in (
+                (top_edge, 0),
+                (bottom_edge, 0),
+                (left_edge, 1),
+                (right_edge, 1),
+            ):
+                if strip.size == 0:
+                    continue
+                # Fraction of columns (horizontal edge) or rows (vertical edge)
+                # containing at least one dark ink pixel within +/-2px of the border.
+                coverage = float(np.mean(np.any(strip > 0, axis=axis)))
+                if coverage >= 0.65:
+                    hits += 1
+            edge_scores.append(hits / 4.0)
+    if not edge_scores:
+        return 0.0
+    return float(sum(edge_scores) / len(edge_scores))
+
+
+def establish_warped_page_orientation(
+    warped: np.ndarray,
+    layout: AnswerSheetLayout,
+    *,
+    question_count: int,
+    expected_qr_payload: str | None = None,
+) -> PageOrientationDecision:
+    """Establish whether a registration-warped page is upright (0) or rotated (180).
+
+    Uses canonical primary/secondary QR placement as the primary signal and
+    printed choice-box perimeter geometry as an answer-key-independent
+    secondary signal. Fails closed on contradictory or insufficient evidence.
+    """
+    warped_180 = cv2.rotate(warped, cv2.ROTATE_180)
+    qr_regions = (
+        (layout.qr_x, layout.qr_y, layout.qr_size),
+        (layout.secondary_qr_x, layout.secondary_qr_y, layout.secondary_qr_size),
+    )
+
+    payloads_by_angle: dict[int, set[str]] = {0: set(), 180: set()}
+    for angle, oriented in ((0, warped), (180, warped_180)):
+        for rx, ry, rsize in qr_regions:
+            crop = _canonical_qr_crop(oriented, rx, ry, rsize)
+            if crop is None:
+                continue
+            payloads_by_angle[angle].update(_decode_small_qr_region_payloads(crop))
+
+    all_payloads = payloads_by_angle[0] | payloads_by_angle[180]
+    if expected_qr_payload is not None and any(
+        payload != expected_qr_payload for payload in all_payloads
+    ):
+        return PageOrientationDecision(
+            status="contradictory",
+            rotation_degrees=None,
+            source="conflicting_qr_payload",
+            qr_orientations=tuple(
+                angle for angle in (0, 180) if payloads_by_angle[angle]
+            ),
+        )
+    if len(all_payloads) > 1:
+        return PageOrientationDecision(
+            status="contradictory",
+            rotation_degrees=None,
+            source="conflicting_qr_payload",
+            qr_orientations=tuple(
+                angle for angle in (0, 180) if payloads_by_angle[angle]
+            ),
+        )
+
+    qr_orientations = tuple(angle for angle in (0, 180) if payloads_by_angle[angle])
+    if len(qr_orientations) > 1:
+        return PageOrientationDecision(
+            status="contradictory",
+            rotation_degrees=None,
+            source="contradictory_qr_orientation",
+            qr_orientations=qr_orientations,
+        )
+    qr_angle = qr_orientations[0] if len(qr_orientations) == 1 else None
+
+    gray_0 = cv2.cvtColor(warped, cv2.COLOR_BGR2GRAY)
+    thresh_0 = cv2.threshold(
+        gray_0, 0, 255, cv2.THRESH_BINARY_INV | cv2.THRESH_OTSU
+    )[1]
+    thresh_180 = cv2.rotate(thresh_0, cv2.ROTATE_180)
+    score_0 = _box_border_alignment_score(thresh_0, layout, question_count)
+    score_180 = _box_border_alignment_score(thresh_180, layout, question_count)
+
+    template_angle: int | None = None
+    if score_0 >= 0.35 and (score_0 - score_180) >= 0.15:
+        template_angle = 0
+    elif score_180 >= 0.35 and (score_180 - score_0) >= 0.15:
+        template_angle = 180
+
+    if qr_angle is not None:
+        if template_angle is not None and template_angle != qr_angle:
+            return PageOrientationDecision(
+                status="contradictory",
+                rotation_degrees=None,
+                source="qr_template_disagreement",
+                qr_orientations=qr_orientations,
+                upright_border_score=score_0,
+                rotated_border_score=score_180,
+            )
+        source = "qr_and_template" if template_angle == qr_angle else "qr_position"
+        return PageOrientationDecision(
+            status="upright" if qr_angle == 0 else "rotated_180",
+            rotation_degrees=qr_angle,
+            source=source,
+            qr_orientations=qr_orientations,
+            upright_border_score=score_0,
+            rotated_border_score=score_180,
+        )
+
+    if template_angle is not None:
+        return PageOrientationDecision(
+            status="upright" if template_angle == 0 else "rotated_180",
+            rotation_degrees=template_angle,
+            source="template_geometry",
+            qr_orientations=(),
+            upright_border_score=score_0,
+            rotated_border_score=score_180,
+        )
+
+    return PageOrientationDecision(
+        status="uncertain",
+        rotation_degrees=None,
+        source="insufficient_evidence",
+        qr_orientations=(),
+        upright_border_score=score_0,
+        rotated_border_score=score_180,
+    )
+
+
 def score_image(
     img,
     answer_key,
@@ -356,6 +598,8 @@ def score_image(
     diagnostic_warning_sink=None,
     write_diagnostics=True,
     raise_on_failure=False,
+    expected_qr_payload: str | None = None,
+    require_orientation: bool = False,
 ):
     """Scores a single pre-loaded OpenCV image and returns structured data."""
     if debug_dir is None and write_diagnostics:
@@ -454,6 +698,33 @@ def score_image(
     M = cv2.getPerspectiveTransform(rect, layout.dst_points)
     warped = cv2.warpPerspective(img, M, (layout.img_width, layout.img_height))
 
+    orientation = establish_warped_page_orientation(
+        warped,
+        layout,
+        question_count=question_count,
+        expected_qr_payload=expected_qr_payload,
+    )
+    if orientation.status == "contradictory":
+        if raise_on_failure:
+            raise ScoreFormPageScoringError(
+                "Contradictory physical page orientation evidence was detected.",
+                diagnostic_paths=tuple(diagnostic_paths),
+                diagnostic_warnings=tuple(diagnostic_warnings),
+                diagnostic_code="orientation_contradictory",
+            )
+        return None
+    if orientation.status == "uncertain" and require_orientation:
+        if raise_on_failure:
+            raise ScoreFormPageScoringError(
+                "Could not establish physical page orientation safely.",
+                diagnostic_paths=tuple(diagnostic_paths),
+                diagnostic_warnings=tuple(diagnostic_warnings),
+                diagnostic_code="orientation_uncertain",
+            )
+        return None
+    if orientation.status == "rotated_180":
+        warped = cv2.rotate(warped, cv2.ROTATE_180)
+
     warped_gray = cv2.cvtColor(warped, cv2.COLOR_BGR2GRAY)
     warped_thresh = cv2.threshold(
         warped_gray,
@@ -530,6 +801,9 @@ def score_image(
         "score": score,
         "total_points": question_count,
         "answers": results,
+        "orientation": orientation.status,
+        "orientation_rotation": orientation.rotation_degrees,
+        "orientation_source": orientation.source,
         "diagnostic_paths": tuple(diagnostic_paths),
         "diagnostic_warnings": tuple(diagnostic_warnings),
     }
@@ -693,7 +967,11 @@ def _qr_preprocess_attempts(img):
     )
     yield "binary threshold", cv2.threshold(gray, 160, 255, cv2.THRESH_BINARY)[1]
 
+    h, w = img.shape[:2]
     for scale in (1.5, 2.0, 3.0):
+        scaled_pixels = int(round(h * scale)) * int(round(w * scale))
+        if scaled_pixels > _MAX_UPSCALE_PIXELS:
+            continue
         yield (
             f"{scale:g}x upscale",
             cv2.resize(
@@ -787,7 +1065,7 @@ def _tight_qr_crop_attempts(crop):
         cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
         cv2.THRESH_BINARY,
         31,
-        10,
+        12,
     )
     kernel = np.ones((2, 2), dtype=np.uint8)
     opened = cv2.morphologyEx(threshold, cv2.MORPH_OPEN, kernel)
@@ -796,13 +1074,16 @@ def _tight_qr_crop_attempts(crop):
     prepared = [
         ("grayscale normalized", normalized),
         ("otsu threshold", threshold),
-        ("adaptive threshold", adaptive),
+        ("adaptive shadow threshold", adaptive),
         ("otsu opened", opened),
         ("otsu closed", closed),
     ]
     for label, candidate in prepared:
         yield label, candidate
+        ch, cw = candidate.shape[:2]
         for scale in (4.0, 5.0):
+            if int(round(ch * scale)) * int(round(cw * scale)) > _MAX_UPSCALE_PIXELS:
+                continue
             yield (
                 f"{label} {scale:g}x upscale",
                 cv2.resize(
@@ -817,7 +1098,10 @@ def _tight_qr_crop_attempts(crop):
     for label, candidate in [("raw", crop), *prepared]:
         padded = _pad_qr_crop(candidate)
         yield f"{label} padded", padded
+        ph, pw = padded.shape[:2]
         for scale in (2.0, 3.0, 4.0, 5.0):
+            if int(round(ph * scale)) * int(round(pw * scale)) > _MAX_UPSCALE_PIXELS:
+                continue
             yield (
                 f"{label} padded {scale:g}x upscale",
                 cv2.resize(
@@ -898,18 +1182,30 @@ def _canonical_qr_crop(
     return warped[y1:y2, x1:x2]
 
 
-def _expected_secondary_qr_crop_candidates(img):
-    """Yield lower-margin crops around the redundant secondary ScoreForm QR."""
+def _expected_secondary_qr_crop_candidates(
+    img,
+    layout: AnswerSheetLayout | None = None,
+):
+    """Yield lower-margin crops derived from layout secondary QR geometry."""
+    resolved = get_layout() if layout is None else layout
     h, w = img.shape[:2]
-    crop_bounds = [
-        ("secondary_tight", 0.56, 0.80, 0.79, 0.97),
-        ("secondary_broad", 0.48, 0.74, 0.86, 1.00),
-    ]
-    for label, x1f, y1f, x2f, y2f in crop_bounds:
-        x1 = max(0, int(w * x1f))
-        y1 = max(0, int(h * y1f))
-        x2 = min(w, int(w * x2f))
-        y2 = min(h, int(h * y2f))
+    x1_norm = resolved.secondary_qr_x / float(resolved.img_width)
+    y1_norm = resolved.secondary_qr_y / float(resolved.img_height)
+    x2_norm = (resolved.secondary_qr_x + resolved.secondary_qr_size) / float(
+        resolved.img_width
+    )
+    y2_norm = (resolved.secondary_qr_y + resolved.secondary_qr_size) / float(
+        resolved.img_height
+    )
+    crop_specs = (
+        ("secondary_tight", 0.05, 0.04),
+        ("secondary_broad", 0.12, 0.08),
+    )
+    for label, pad_x, pad_y in crop_specs:
+        x1 = max(0, int(w * max(0.0, x1_norm - pad_x)))
+        y1 = max(0, int(h * max(0.0, y1_norm - pad_y)))
+        x2 = min(w, int(w * min(1.0, x2_norm + pad_x)))
+        y2 = min(h, int(h * min(1.0, y2_norm + pad_y)))
         if x2 > x1 and y2 > y1:
             yield label, img[y1:y2, x1:x2]
 

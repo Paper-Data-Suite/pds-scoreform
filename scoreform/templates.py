@@ -580,10 +580,11 @@ def build_qr_payload(locator: RouteLocator) -> str:
 
 
 def _build_qr(payload):
-    """Build the canonical PDS2 QR matrix with M-level (15%) error correction.
+    """Build the canonical PDS2 QR matrix with M-level error correction.
 
     Preserves the canonical PDS2 payload and four-module quiet zone while
-    doubling physical damage tolerance over L-level error correction.
+    using M-level Reed-Solomon error correction (~15% recoverable codeword
+    capacity under QR specification conditions, up from ~7% at level L).
     """
     import qrcode
 
@@ -591,7 +592,7 @@ def _build_qr(payload):
         version=1,
         error_correction=qrcode.constants.ERROR_CORRECT_M,
         box_size=10,
-        border=QR_QUIET_ZONE_MODULES,
+        border=4,
     )
     qr.add_data(payload)
     qr.make(fit=True)
@@ -654,8 +655,8 @@ def _draw_qr_vector(c, payload: str, x: float, top: float, size: float) -> None:
         c.restoreState()
 
 
-def draw_qr_code(c, route, layout):
-    """Draw only an already verified page route's canonical vector QR."""
+def _validated_canonical_route_payload(route) -> str:
+    """Validate a registered route and return its canonical PDS2 payload."""
     if not isinstance(route, RegisteredAnswerSheetPageRoute):
         raise TypeError("QR drawing requires a registered answer-sheet page route.")
     validate_answer_sheet_page_route(route.route)
@@ -664,7 +665,12 @@ def draw_qr_code(c, route, layout):
     payload = build_qr_payload(route.locator)
     if payload != route.payload_text:
         raise ValueError("Registered route payload is not canonical.")
+    return payload
 
+
+def draw_qr_code(c, route, layout):
+    """Draw only an already verified page route's canonical vector QR."""
+    payload = _validated_canonical_route_payload(route)
     pd_x, pd_top = _pdf_coord(layout.qr_x, layout.qr_y, layout)
     pd_size = layout.qr_size * layout.pdf_scale
     try:
@@ -725,15 +731,7 @@ def _validate_secondary_qr_geometry(layout: AnswerSheetLayout) -> PdfRectangle:
 
 def draw_secondary_qr_code(c, route, layout):
     """Draw a redundant canonical vector QR in the bottom margin as a failsafe."""
-    if not isinstance(route, RegisteredAnswerSheetPageRoute):
-        raise TypeError("QR drawing requires a registered answer-sheet page route.")
-    validate_answer_sheet_page_route(route.route)
-    if parse_pds2_payload(route.payload_text) != route.locator:
-        raise ValueError("Registered route payload does not reproduce its locator.")
-    payload = build_qr_payload(route.locator)
-    if payload != route.payload_text:
-        raise ValueError("Registered route payload is not canonical.")
-
+    payload = _validated_canonical_route_payload(route)
     secondary = _validate_secondary_qr_geometry(layout)
     pd_size = secondary.right - secondary.left
     try:

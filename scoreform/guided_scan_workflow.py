@@ -26,6 +26,10 @@ from scoreform.menu_navigation import (
     print_scoreform_navigation_options,
 )
 from scoreform.menu_scan_review import launch_scan_review_menu
+from scoreform.scan_duplicate_preflight import (
+    check_duplicate_scan_content,
+    format_duplicate_scan_warning,
+)
 from scoreform.workflows import clear_screen, pause_for_user, print_menu_header
 
 UiCallback = Callable[[], None]
@@ -77,6 +81,24 @@ def launch_guided_scan_to_results(
         "idempotency, and review contracts."
     )
     print()
+
+    try:
+        preflight = check_duplicate_scan_content(input_file, workspace_root=root)
+    except (OSError, ValueError):
+        preflight = None
+    if preflight is not None and preflight.is_duplicate:
+        print(format_duplicate_scan_warning(preflight))
+        print()
+        confirm = input(
+            "Continue processing this identical scan anyway? [y/N]: "
+        ).strip().casefold()
+        if confirm not in {"y", "yes"}:
+            print()
+            print("Scan processing cancelled. Existing retained evidence and results are unchanged.")
+            print()
+            pause()
+            return 0
+        print()
 
     operation = execute_routed_scoring_operation(
         input_file,

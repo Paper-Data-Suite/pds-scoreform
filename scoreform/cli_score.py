@@ -20,6 +20,11 @@ from scoreform.pds2_scan_dispatch import (
     process_pds2_scan,
 )
 from scoreform.results import export_scoreform_attempts, export_to_csv
+from scoreform.scan_duplicate_preflight import (
+    DuplicateScanPreflightResult,
+    check_duplicate_scan_content,
+    format_duplicate_scan_warning,
+)
 from scoreform.scan_filing import (
     ScanFilingResult,
     file_original_scan_after_success,
@@ -45,6 +50,7 @@ class RoutedScoringOperationResult:
     review: ScoreFormFailurePersistenceBatch | None
     scan_filing: ScanFilingResult | None = None
     operation_error: str | None = None
+    duplicate_preflight: DuplicateScanPreflightResult | None = None
 
     def __post_init__(self) -> None:
         if self.operation_error is not None:
@@ -124,6 +130,14 @@ def execute_routed_scoring_operation(
     guided teacher workflow. It deliberately performs no rendering.
     """
 
+    duplicate_preflight: DuplicateScanPreflightResult | None = None
+    try:
+        duplicate_preflight = check_duplicate_scan_content(
+            input_file, workspace_root=workspace_root
+        )
+    except (OSError, ValueError):
+        duplicate_preflight = None
+
     dispatch = process_pds2_scan(input_file, workspace_root=workspace_root)
     if not isinstance(dispatch, Pds2ScanDispatchResult):
         return RoutedScoringOperationResult(
@@ -159,6 +173,7 @@ def execute_routed_scoring_operation(
         batch=batch,
         review=review,
         scan_filing=scan_filing,
+        duplicate_preflight=duplicate_preflight,
     )
 
 
@@ -171,6 +186,9 @@ def _print_routed_scoring_operation(result: RoutedScoringOperationResult) -> Non
 
     assert result.batch is not None
     assert result.review is not None
+    if result.duplicate_preflight is not None and result.duplicate_preflight.is_duplicate:
+        print(format_duplicate_scan_warning(result.duplicate_preflight))
+        print()
     print(format_pds2_dispatch_summary(result.batch.dispatch_result))
     print(format_routed_scoring_summary(result.batch))
     if result.review.persisted or result.review.failures:

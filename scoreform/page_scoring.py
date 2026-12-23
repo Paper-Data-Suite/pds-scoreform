@@ -9,6 +9,8 @@ from pathlib import Path
 
 import numpy as np
 from pds_core.identifiers import IdentifierValidationError, validate_identifier
+from pds_core.pds2 import serialize_pds2_payload
+from pds_core.routing_models import PDS2_SCHEMA, RouteLocator
 
 from scoreform.answer_sheet_persistence import AnswerSheetPageContext
 from scoreform.answer_sheet_records import (
@@ -35,6 +37,7 @@ from scoreform.module_errors import (
 from scoreform.paging import page_count_for_question_count, question_range_for_page
 from scoreform.retained_page import validate_canonical_retained_source_relative_path
 from scoreform.scoring import score_image
+from scoreform.work_paths import scoreform_work_ref
 
 _SPECIAL_ANSWERS = frozenset({"BLANK", "AMBIGUOUS"})
 _SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
@@ -369,6 +372,13 @@ def score_authoritative_answer_sheet_page(
     page = page_context.page
     layout = require_layout(page.layout_id)
     question_count = page.question_end - page.question_start + 1
+    expected_qr_payload = serialize_pds2_payload(
+        RouteLocator(
+            schema=PDS2_SCHEMA,
+            work=scoreform_work_ref(page.class_id, page.assignment_id),
+            route_id=route_id,
+        )
+    )
     diagnostic_warnings: list[DiagnosticArtifactWarning] = []
     try:
         raw = score_image(
@@ -384,6 +394,8 @@ def score_authoritative_answer_sheet_page(
             diagnostic_warning_sink=diagnostic_warnings.append,
             write_diagnostics=debug_dir is not None,
             raise_on_failure=True,
+            expected_qr_payload=expected_qr_payload,
+            require_orientation=True,
         )
     except ScoreFormPageScoringError:
         raise

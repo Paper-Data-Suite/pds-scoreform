@@ -113,7 +113,7 @@ def test_load_retained_pdf_rejects_invalid_dpi(tmp_path, bad_dpi) -> None:
 def test_tight_qr_crop_attempts_include_adaptive_threshold() -> None:
     crop = np.full((60, 60, 3), 255, dtype=np.uint8)
     labels = [label for label, _ in _tight_qr_crop_attempts(crop)]
-    assert "adaptive threshold" in labels
+    assert "adaptive shadow threshold" in labels
 
 
 def test_upside_down_sheet_recovers_via_warped_qr_fallback(
@@ -160,7 +160,7 @@ def test_pdf_higher_dpi_retry_recovers_failed_page(tmp_path, monkeypatch) -> Non
         assert workspace_root == tmp_path
         return np.full((60, 60, 3), (dpi or 200) // 2, dtype=np.uint8)
 
-    def fake_detect(img):
+    def fake_detect(img, **_kwargs):
         # Fail at 200 DPI (value 255) and 300 DPI (value 150), succeed at 400 DPI (value 200).
         if int(img[0, 0, 0]) == 200:
             return "decoded", payload, "zxing-cpp:tight", None
@@ -197,7 +197,7 @@ def test_pdf_higher_dpi_retry_fails_closed_on_ambiguity(tmp_path, monkeypatch) -
         ]
     )
     monkeypatch.setattr(
-        scan_dispatch, "_detect_qr_payload_on_image", lambda _img: next(calls)
+        scan_dispatch, "_detect_qr_payload_on_image", lambda _img, **_k: next(calls)
     )
     monkeypatch.setattr(
         scan_dispatch,
@@ -233,7 +233,7 @@ def test_warped_fallback_fails_closed_on_conflicting_payloads(monkeypatch) -> No
 
 def test_review_item_page_formatting_surfaces_scan_scoped_pages() -> None:
     page_scoped = SimpleNamespace(source_page_number=5, details=None)
-    assert menu_review._format_review_item_pages(page_scoped) == ", page 5"
+    assert menu_review._format_review_item_pages(page_scoped) == ", PDF page 5"
 
     missing_one = SimpleNamespace(
         source_page_number=None,
@@ -245,7 +245,7 @@ def test_review_item_page_formatting_surfaces_scan_scoped_pages() -> None:
     )
     assert (
         menu_review._format_review_item_pages(missing_one)
-        == ", page 6 (missing logical page 1)"
+        == ", PDF page 6 (missing answer-sheet page 1)"
     )
 
     duplicate = SimpleNamespace(
@@ -254,7 +254,7 @@ def test_review_item_page_formatting_surfaces_scan_scoped_pages() -> None:
             context=MappingProxyType({"source_page_numbers": [5, 19]})
         ),
     )
-    assert menu_review._format_review_item_pages(duplicate) == ", pages 5, 19"
+    assert menu_review._format_review_item_pages(duplicate) == ", PDF pages 5, 19"
 
     no_pages = SimpleNamespace(source_page_number=None, details=None)
     assert menu_review._format_review_item_pages(no_pages) == ""
@@ -266,13 +266,17 @@ def test_parity_hints_flag_all_odd_or_all_even_qr_failures() -> None:
             status="unresolved",
             failure_category="payload_missing",
             source_filename="P8a.pdf",
+            source_scan_id="scan_p8a",
             source_page_number=page,
         )
         for page in (5, 11, 19)
     ]
     hints = menu_review._detect_parity_hints(odd_items)
     assert len(hints) == 1
-    assert "All 3 unreadable-QR pages in P8a.pdf are odd pages (5, 11, 19)" in hints[0]
+    assert (
+        "All 3 currently unresolved QR failures in P8a.pdf occurred on odd-numbered PDF pages (5, 11, 19)"
+        in hints[0]
+    )
 
     mixed_items = [
         SimpleNamespace(
@@ -394,8 +398,8 @@ def test_duplicate_submission_and_adjacency_hints() -> None:
 
     adj_hints = menu_review._adjacency_recovery_hints(missing_page_5, all_items)
     assert len(adj_hints) == 1
-    assert "Adjacent page 6" in adj_hints[0]
-    assert "missing logical page 1" in adj_hints[0]
+    assert "Neighboring PDF page 6" in adj_hints[0]
+    assert "missing answer-sheet page 1" in adj_hints[0]
 
     # Different scan_id must not produce a cross-scan adjacency hint.
     assert menu_review._adjacency_recovery_hints(duplicate_page_5, all_items) == ()

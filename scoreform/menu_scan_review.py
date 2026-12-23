@@ -61,10 +61,10 @@ def _positive_int_tuple(value: object) -> tuple[int, ...]:
 
 
 def _format_review_item_pages(item) -> str:
-    """Format page numbers for both page-scoped and scan-scoped review items."""
+    """Format physical PDF pages and missing logical answer-sheet pages clearly."""
     page_number = getattr(item, "source_page_number", None)
     if isinstance(page_number, int) and not isinstance(page_number, bool) and page_number >= 1:
-        return f", page {page_number}"
+        return f", PDF page {page_number}"
     details = getattr(item, "details", None)
     context = getattr(details, "context", None) if details is not None else None
     if not isinstance(context, Mapping):
@@ -73,19 +73,20 @@ def _format_review_item_pages(item) -> str:
     missing_logical = _positive_int_tuple(context.get("missing_logical_pages"))
     parts: list[str] = []
     if observed:
-        label = "page" if len(observed) == 1 else "pages"
+        label = "PDF page" if len(observed) == 1 else "PDF pages"
         joined = ", ".join(str(number) for number in observed)
         parts.append(f", {label} {joined}")
     if missing_logical:
         missing_label = "page" if len(missing_logical) == 1 else "pages"
         missing_joined = ", ".join(str(number) for number in missing_logical)
-        parts.append(f" (missing logical {missing_label} {missing_joined})")
+        parts.append(f" (missing answer-sheet {missing_label} {missing_joined})")
     return "".join(parts)
 
 
 def _detect_parity_hints(items) -> tuple[str, ...]:
-    """Detect systematic odd-only or even-only QR failures within a scan file."""
-    pages_by_file: dict[str, set[int]] = defaultdict(set)
+    """Detect systematic odd-only or even-only QR failures grouped by scan identity."""
+    pages_by_scan: dict[tuple[str, str], set[int]] = defaultdict(set)
+    display_name_by_scan: dict[tuple[str, str], str] = {}
     for item in items:
         if getattr(item, "status", None) != "unresolved":
             continue
@@ -93,6 +94,7 @@ def _detect_parity_hints(items) -> tuple[str, ...]:
             continue
         page_number = getattr(item, "source_page_number", None)
         filename = getattr(item, "source_filename", None)
+        scan_id = getattr(item, "source_scan_id", None)
         if (
             isinstance(filename, str)
             and filename
@@ -100,31 +102,40 @@ def _detect_parity_hints(items) -> tuple[str, ...]:
             and not isinstance(page_number, bool)
             and page_number >= 1
         ):
-            pages_by_file[filename].add(page_number)
+            group_key = (
+                ("scan_id", scan_id)
+                if isinstance(scan_id, str) and scan_id
+                else ("filename", filename)
+            )
+            pages_by_scan[group_key].add(page_number)
+            display_name_by_scan[group_key] = filename
 
     hints: list[str] = []
-    for filename, page_set in pages_by_file.items():
+    for group_key, page_set in pages_by_scan.items():
         if len(page_set) < 3:
             continue
         ordered = sorted(page_set)
+        filename = display_name_by_scan[group_key]
         page_list = ", ".join(str(number) for number in ordered)
         if all(number % 2 == 1 for number in ordered):
             hints.append(
-                f"Hint: All {len(ordered)} unreadable-QR pages in {filename} are odd "
-                f"pages ({page_list}). Check duplex front-side scanner glass/roller, "
-                "top-sheet staples, or page-1 feeding."
+                f"Hint: All {len(ordered)} currently unresolved QR failures in "
+                f"{filename} occurred on odd-numbered PDF pages ({page_list}). "
+                "Check duplex scanning, page orientation, feeding alignment, and "
+                "the scanner glass."
             )
         elif all(number % 2 == 0 for number in ordered):
             hints.append(
-                f"Hint: All {len(ordered)} unreadable-QR pages in {filename} are even "
-                f"pages ({page_list}). Check duplex back-side scanner glass/roller or "
-                "page-2 feeding."
+                f"Hint: All {len(ordered)} currently unresolved QR failures in "
+                f"{filename} occurred on even-numbered PDF pages ({page_list}). "
+                "Check duplex scanning, page orientation, feeding alignment, and "
+                "the scanner glass."
             )
     return tuple(hints)
 
 
 def _detect_duplicate_submission_hints(items) -> tuple[str, ...]:
-    """Detect repeated unresolved failures on the exact same filename and page."""
+    """Detect repeated unresolved review items for the same filename and PDF page."""
     counts_by_file: dict[str, dict[int, int]] = defaultdict(lambda: defaultdict(int))
     for item in items:
         if getattr(item, "status", None) != "unresolved":
@@ -148,15 +159,15 @@ def _detect_duplicate_submission_hints(items) -> tuple[str, ...]:
         if duplicated:
             page_list = ", ".join(str(number) for number in duplicated)
             hints.append(
-                f"Hint: Duplicate unresolved review items exist for {filename} "
-                f"(pages {page_list}). This usually occurs when the same PDF is "
+                f"Hint: Repeated unresolved review items exist for {filename} "
+                f"(PDF pages {page_list}). This can occur when the same scan is "
                 "processed more than once."
             )
     return tuple(hints)
 
 
 def _adjacency_recovery_hints(item, all_items) -> tuple[str, ...]:
-    """Return strictly advisory hints linking an unreadable page to adjacent missing-page conflicts."""
+    """Return strictly advisory hints linking an unreadable page to active neighboring conflicts."""
     if getattr(item, "failure_category", None) != "payload_missing":
         return ()
     page_number = getattr(item, "source_page_number", None)
@@ -171,6 +182,8 @@ def _adjacency_recovery_hints(item, all_items) -> tuple[str, ...]:
     for other in all_items:
         if other is item:
             continue
+        if getattr(other, "status", "unresolved") not in {"unresolved", "deferred"}:
+            continue
         if getattr(other, "failure_category", None) != "page_conflict":
             continue
         if getattr(other, "scoreform_failure_category", None) != "missing_pages":
@@ -179,6 +192,8 @@ def _adjacency_recovery_hints(item, all_items) -> tuple[str, ...]:
         if item_scan_id and other_scan_id:
             if item_scan_id != other_scan_id:
                 continue
+        elif item_scan_id or other_scan_id:
+            continue
         elif item_filename != getattr(other, "source_filename", None):
             continue
 
@@ -199,9 +214,9 @@ def _adjacency_recovery_hints(item, all_items) -> tuple[str, ...]:
             missing_label = "page" if len(missing_logical) == 1 else "pages"
             missing_str = ", ".join(str(n) for n in missing_logical)
             hints.append(
-                f"Advisory hint: Adjacent page {adj_page} in this scan is missing "
-                f"logical {missing_label} {missing_str}. Verify the physical paper "
-                "before selecting a route."
+                f"Advisory hint: Neighboring PDF page {adj_page} in this scan is "
+                f"missing answer-sheet {missing_label} {missing_str}. Compare the "
+                "physical papers before selecting a route."
             )
     return tuple(hints)
 
@@ -220,8 +235,26 @@ def _render_teacher_review(
     print()
     print("Evidence")
     print(diagnostic.evidence_message)
-    source = f"{item.source_filename}{_format_review_item_pages(item)}"
-    print(f"Source: {source}")
+    print(f"Source PDF: {item.source_filename}")
+    page_number = getattr(item, "source_page_number", None)
+    if isinstance(page_number, int) and not isinstance(page_number, bool) and page_number >= 1:
+        print(f"Observed PDF page: {page_number}")
+    else:
+        details = getattr(item, "details", None)
+        context = getattr(details, "context", None) if details is not None else None
+        if isinstance(context, Mapping):
+            observed = _positive_int_tuple(context.get("source_page_numbers"))
+            missing_logical = _positive_int_tuple(context.get("missing_logical_pages"))
+            if observed:
+                label = "Observed PDF page" if len(observed) == 1 else "Observed PDF pages"
+                print(f"{label}: {', '.join(str(n) for n in observed)}")
+            if missing_logical:
+                label = (
+                    "Missing answer-sheet page"
+                    if len(missing_logical) == 1
+                    else "Missing answer-sheet pages"
+                )
+                print(f"{label}: {', '.join(str(n) for n in missing_logical)}")
     if diagnostic.diagnostic_artifacts_available:
         print("Diagnostic images are available under Technical details.")
     print()
