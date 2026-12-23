@@ -222,13 +222,47 @@ def _score_of(answer_key: dict[str, str], responses: dict[int, str]) -> int:
     return sum(1 for q, resp in responses.items() if resp == answer_key[str(q)])
 
 
+def _is_recognized_qualification_package(output_dir: Path) -> bool:
+    """Return True only when output_dir is a verified Issue #233 synthetic package."""
+    manifest_path = output_dir / "expected_manifest.json"
+    marker_path = output_dir / "workspace" / f"{QUALIFICATION_MARKER}.txt"
+    if (
+        output_dir.is_symlink()
+        or not output_dir.is_dir()
+        or manifest_path.is_symlink()
+        or not manifest_path.is_file()
+        or marker_path.is_symlink()
+        or not marker_path.is_file()
+    ):
+        return False
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return False
+    return isinstance(manifest, dict) and manifest.get("marker") == QUALIFICATION_MARKER
+
+
 def generate_package(output_dir: Path, *, overwrite: bool = False) -> Path:
     if output_dir.exists() and any(output_dir.iterdir()):
         if not overwrite:
             raise FileExistsError(
-                f"Output directory {output_dir} is not empty. Pass --overwrite to regenerate."
+                f"Output directory {output_dir} is not empty. Pass --overwrite only to "
+                "regenerate an existing recognized Issue #233 qualification package."
             )
-        shutil.rmtree(output_dir)
+        if not _is_recognized_qualification_package(output_dir):
+            raise ValueError(
+                f"Refusing to overwrite {output_dir}: directory is not a recognized "
+                "Issue #233 synthetic qualification package."
+            )
+        # Regenerate only generated package assets; preserve scan_inbox/ and reports/.
+        for subdir in ("workspace", "printable"):
+            target = output_dir / subdir
+            if target.exists() and not target.is_symlink():
+                shutil.rmtree(target)
+        for filename in ("expected_manifest.json", "MARKING_GUIDE.md", "README.md"):
+            target = output_dir / filename
+            if target.exists() and not target.is_symlink():
+                target.unlink()
 
     ws_dir = output_dir / "workspace"
     printable_dir = output_dir / "printable"
