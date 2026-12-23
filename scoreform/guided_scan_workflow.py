@@ -89,16 +89,6 @@ def launch_guided_scan_to_results(
     if preflight is not None and preflight.is_duplicate:
         print(format_duplicate_scan_warning(preflight))
         print()
-        confirm = input(
-            "Continue processing this identical scan anyway? [y/N]: "
-        ).strip().casefold()
-        if confirm not in {"y", "yes"}:
-            print()
-            print("Scan processing cancelled. Existing retained evidence and results are unchanged.")
-            print()
-            pause()
-            return 0
-        print()
 
     operation = execute_routed_scoring_operation(
         input_file,

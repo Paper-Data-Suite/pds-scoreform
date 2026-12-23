@@ -15,8 +15,8 @@ from pds_core.routing_models import PDS2_SCHEMA, RouteLocator
 from pds_core.scan_retention import retain_source_scan
 from PIL import Image
 
-import scoreform.guided_scan_workflow as guided_workflow
 import scoreform.menu_scan_review as menu_review
+import scoreform.menu_scoring as menu_scoring
 import scoreform.pds2_scan_dispatch as scan_dispatch
 from scoreform.answer_sheet_persistence import (
     transition_answer_sheet_issuance,
@@ -643,27 +643,37 @@ def test_guided_workflow_warns_and_allows_cancel_on_duplicate_scan(
     retain_source_scan(tmp_path, scan_file)
 
     monkeypatch.setattr(
-        guided_workflow.workspace, "get_scoreform_workspace_root", lambda: tmp_path
+        menu_scoring.workspace, "get_scoreform_workspace_root", lambda: tmp_path
     )
-    executed = []
+    monkeypatch.setattr(menu_scoring, "clear_screen", lambda: None)
+    monkeypatch.setattr(menu_scoring, "pause_for_user", lambda: None)
+    launched = []
     monkeypatch.setattr(
-        guided_workflow,
-        "execute_routed_scoring_operation",
-        lambda *_a, **_k: executed.append(True),
+        menu_scoring,
+        "launch_guided_scan_to_results",
+        lambda *_a, **_k: (launched.append(True) or 0),
     )
-    monkeypatch.setattr("builtins.input", lambda _prompt="": "n")
 
-    rc = guided_workflow.launch_guided_scan_to_results(
+    # Cancelling avoids retaining/scoring a duplicate file.
+    monkeypatch.setattr("builtins.input", lambda _prompt="": "n")
+    rc_cancel = menu_scoring.run_menu_qr_aware_routed_scoring(
         scan_file,
         context_session=AssignmentContextSession(),
-        clear_screen_fn=lambda: None,
-        pause_for_user_fn=lambda: None,
     )
-    assert rc == 0
-    assert executed == []
+    assert rc_cancel == 0
+    assert launched == []
     output = capsys.readouterr().out
     assert "identical file contents" in output
     assert "Scan processing cancelled" in output
+
+    # Confirming allows intentional reprocessing.
+    monkeypatch.setattr("builtins.input", lambda _prompt="": "y")
+    rc_proceed = menu_scoring.run_menu_qr_aware_routed_scoring(
+        scan_file,
+        context_session=AssignmentContextSession(),
+    )
+    assert rc_proceed == 0
+    assert launched == [True]
 
 
 def test_parity_groups_by_scan_id_and_adjacency_ignores_resolved_items() -> None:
