@@ -443,18 +443,70 @@ def test_blocker_b_conflicting_dual_qr_never_auto_scores_or_persists(
     assert not results_csv.exists()
 
 
+def _block_all_zxing(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Block every ZXing import/call site so tests are strictly OpenCV-only."""
+    import importlib
+
+    import scoreform.qr_zxing_fallback as zx_fallback
+    import scoreform.qr_zxing_recovery as zx_recovery
+    import scoreform.scoring as scoring_module
+
+    blocked_calls: list[str] = []
+
+    def _unavailable(label: str):
+        def _stub(*_args, **_kwargs):
+            blocked_calls.append(label)
+            return QrZxingDecodeResult("unavailable")
+
+        return _stub
+
+    monkeypatch.setattr(
+        scan_dispatch, "decode_qr_with_zxing", _unavailable("dispatch.decode")
+    )
+    monkeypatch.setattr(
+        scan_dispatch,
+        "recover_qr_with_zxing",
+        lambda *_a, **_k: (
+            blocked_calls.append("dispatch.recover")
+            or zx_recovery.QrZxingRecoveryResult("unavailable")
+        ),
+    )
+    monkeypatch.setattr(
+        scoring_module, "decode_qr_with_zxing", _unavailable("scoring.decode")
+    )
+    monkeypatch.setattr(
+        zx_recovery, "decode_qr_with_zxing", _unavailable("recovery.decode")
+    )
+    monkeypatch.setattr(
+        zx_fallback, "decode_qr_with_zxing", _unavailable("fallback.decode")
+    )
+
+    real_import_module = importlib.import_module
+
+    def _forbid_zxingcpp(name: str, *args, **kwargs):
+        if name == "zxingcpp" or name.startswith("zxingcpp."):
+            raise AssertionError("Native zxingcpp must never be imported in OpenCV-only tests")
+        return real_import_module(name, *args, **kwargs)
+
+    monkeypatch.setattr(importlib, "import_module", _forbid_zxingcpp)
+    monkeypatch.setattr(zx_fallback, "import_module", _forbid_zxingcpp)
+    return blocked_calls
+
+
 def test_optical_degradations_skew_shadow_jpeg_and_opencv_only(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Verify real skewed, shadowed, and JPEG-compressed sheets recover without ZXing."""
+    """Verify real skewed, shadowed, and JPEG-compressed sheets recover strictly with OpenCV only."""
     assignment, students, routes_by_student = _setup_workspace_assignment(
         tmp_path,
         layout_id="standard_15q_abcd_v1",
         question_count=10,
+        student_ids=("stu_01", "stu_02"),
     )
     layout = get_layout("standard_15q_abcd_v1")
     routes = routes_by_student["stu_01"]
+    other_route = routes_by_student["stu_02"][0]
     pdf_path = tmp_path / "optical.pdf"
     render_registered_answer_sheet_pdf(pdf_path, assignment, ((students[0], routes),))
     base = _render_pdf_pages_to_bgr(pdf_path)[0]
@@ -464,14 +516,42 @@ def test_optical_degradations_skew_shadow_jpeg_and_opencv_only(
     )
     expected = _expected_score(assignment["answer_key"], responses)
 
-    # Simulate missing optional zxing-cpp backend to prove OpenCV-only resilience.
-    monkeypatch.setattr(
-        scan_dispatch,
-        "decode_qr_with_zxing",
-        lambda _img: QrZxingDecodeResult("unavailable"),
-    )
+    # Block EVERY ZXing reference across dispatch, scoring, recovery, and fallback.
+    _block_all_zxing(monkeypatch)
 
-    # 1. Moderate clockwise skew (+4 degrees)
+    # 1. Clean dual-QR sheet (OpenCV-only)
+    clean_png = tmp_path / "clean_cv_only.png"
+    assert cv2.imwrite(str(clean_png), marked)
+    op_clean = execute_routed_scoring_operation(clean_png, workspace_root=tmp_path)
+    assert op_clean.batch is not None
+    assert len(op_clean.batch.assembly_result.completed_attempts) == 1
+    assert op_clean.batch.assembly_result.completed_attempts[0].observations[0].page_result.score == expected
+
+    # 2. Historical single-QR (L-level) sheet (OpenCV-only)
+    historical = _obliterate_qr_region(marked, layout, secondary=True, fill=255)
+    historical = _paint_qr_onto_region(
+        historical,
+        layout,
+        routes[0].payload_text,
+        secondary=False,
+        error_correction=qrcode.constants.ERROR_CORRECT_L,
+    )
+    hist_png = tmp_path / "historical_cv_only.png"
+    assert cv2.imwrite(str(hist_png), historical)
+    op_hist = execute_routed_scoring_operation(hist_png, workspace_root=tmp_path)
+    assert op_hist.batch is not None
+    assert len(op_hist.batch.assembly_result.completed_attempts) == 1
+    assert op_hist.batch.assembly_result.completed_attempts[0].observations[0].page_result.score == expected
+
+    # 3. Upside-down 180-degree sheet (OpenCV-only)
+    rot_png = tmp_path / "rot180_cv_only.png"
+    assert cv2.imwrite(str(rot_png), cv2.rotate(marked, cv2.ROTATE_180))
+    op_rot = execute_routed_scoring_operation(rot_png, workspace_root=tmp_path)
+    assert op_rot.batch is not None
+    assert len(op_rot.batch.assembly_result.completed_attempts) == 1
+    assert op_rot.batch.assembly_result.completed_attempts[0].observations[0].page_result.score == expected
+
+    # 4. Moderate clockwise skew (+4 degrees) (OpenCV-only)
     h, w = marked.shape[:2]
     mat = cv2.getRotationMatrix2D((w / 2.0, h / 2.0), -4.0, 1.0)
     skewed = cv2.warpAffine(
@@ -484,7 +564,7 @@ def test_optical_degradations_skew_shadow_jpeg_and_opencv_only(
     assert len(op_skew.batch.assembly_result.completed_attempts) == 1
     assert op_skew.batch.assembly_result.completed_attempts[0].observations[0].page_result.score == expected
 
-    # 2. Localized shadow gradient across the primary QR region + JPEG compression
+    # 5. Localized shadow gradient across the primary QR region + JPEG compression (OpenCV-only)
     shadowed = marked.astype(np.float32)
     sx = w / float(layout.img_width)
     sy = h / float(layout.img_height)
@@ -501,6 +581,41 @@ def test_optical_degradations_skew_shadow_jpeg_and_opencv_only(
     assert op_shadow.batch is not None
     assert len(op_shadow.batch.assembly_result.completed_attempts) == 1
     assert op_shadow.batch.assembly_result.completed_attempts[0].observations[0].page_result.score == expected
+
+    # 6. Destroyed primary QR with readable secondary QR (OpenCV-only)
+    no_pri_png = tmp_path / "no_pri_cv_only.png"
+    assert cv2.imwrite(
+        str(no_pri_png), _obliterate_qr_region(marked, layout, secondary=False, fill=0)
+    )
+    op_no_pri = execute_routed_scoring_operation(no_pri_png, workspace_root=tmp_path)
+    assert op_no_pri.batch is not None
+    assert len(op_no_pri.batch.assembly_result.completed_attempts) == 1
+    assert op_no_pri.batch.assembly_result.completed_attempts[0].observations[0].page_result.score == expected
+
+    # 7. Conflicting redundant QR identities fail closed (OpenCV-only)
+    conflict_img = _paint_qr_onto_region(marked, layout, other_route.payload_text, secondary=True)
+    conflict_png = tmp_path / "conflict_cv_only.png"
+    assert cv2.imwrite(str(conflict_png), conflict_img)
+    op_conflict = execute_routed_scoring_operation(conflict_png, workspace_root=tmp_path)
+    assert op_conflict.batch is not None
+    assert op_conflict.batch.assembly_result.completed_attempts == ()
+    assert op_conflict.review is not None and len(op_conflict.review.persisted) == 1
+    assert op_conflict.review.persisted[0].metadata.failure_category == "payload_unreadable"
+
+    # 8. Completely unreadable identities enter review safely (OpenCV-only)
+    unreadable_img = _obliterate_qr_region(
+        _obliterate_qr_region(marked, layout, secondary=False, fill=255),
+        layout,
+        secondary=True,
+        fill=255,
+    )
+    unreadable_png = tmp_path / "unreadable_cv_only.png"
+    assert cv2.imwrite(str(unreadable_png), unreadable_img)
+    op_unreadable = execute_routed_scoring_operation(unreadable_png, workspace_root=tmp_path)
+    assert op_unreadable.batch is not None
+    assert op_unreadable.batch.assembly_result.completed_attempts == ()
+    assert op_unreadable.review is not None and len(op_unreadable.review.persisted) == 1
+    assert op_unreadable.review.persisted[0].metadata.failure_category == "payload_missing"
 
 
 @pytest.mark.parametrize(

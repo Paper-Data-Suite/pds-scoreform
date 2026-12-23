@@ -459,19 +459,49 @@ def _opencv_decode_payloads(candidate: np.ndarray) -> tuple[str, ...]:
     return tuple(distinct)
 
 
+def _check_region_payload_conflict(
+    crop: np.ndarray,
+    initial_payload: str,
+) -> bool:
+    """Return True if any readable QR payload in crop contradicts initial_payload."""
+    found = _decode_small_qr_region_payloads(crop)
+    return any(value != initial_payload for value in found)
+
+
 def _verify_redundant_qr_agreement(
     image: np.ndarray,
     initial_payload: str,
 ) -> bool:
-    """Confirm no other readable QR symbol on the sheet contradicts initial_payload.
+    """Confirm no readable QR in original or warped regions contradicts initial_payload.
 
-    Inspects targeted primary and secondary QR regions (and registration-warped
-    0/180-degree canonical regions when registration marks are present) without
-    expensive whole-page upscaling. Returns False on any distinct payload.
+    Always inspects BOTH:
+      1. Targeted original-resolution primary and secondary QR regions (0 and 180 deg).
+      2. Registration-normalized canonical primary and secondary QR regions (0 and 180 deg),
+         when all 4 registration marks are detected.
+
+    Successful registration warping must never bypass contradictory identity evidence
+    present in the original-resolution image. Returns False immediately upon detecting
+    any distinct payload.
     """
     if image.shape[0] < 100 or image.shape[1] < 100:
         return True
 
+    # 1. Always inspect original-resolution primary and secondary QR regions first.
+    for oriented in (image, cv2.rotate(image, cv2.ROTATE_180)):
+        primary_crops = dict(_expected_qr_crop_candidates(oriented))
+        for key in ("tight", "broad_1"):
+            crop = primary_crops.get(key)
+            if crop is not None and _check_region_payload_conflict(
+                crop, initial_payload
+            ):
+                return False
+        for _, crop in _expected_secondary_qr_crop_candidates(oriented):
+            if _check_region_payload_conflict(crop, initial_payload):
+                return False
+
+    # 2. Also inspect registration-normalized canonical primary and secondary regions
+    #    when 4 registration marks are available (warping may recover skewed/rotated codes
+    #    that original-resolution axis-aligned crops missed).
     warped = warp_image_for_qr_fallback(image)
     if warped is not None:
         layout = get_layout()
@@ -486,27 +516,11 @@ def _verify_redundant_qr_agreement(
         for oriented in (warped, cv2.rotate(warped, cv2.ROTATE_180)):
             for rx, ry, rsize in qr_regions:
                 crop = _canonical_qr_crop(oriented, rx, ry, rsize)
-                if crop is None:
-                    continue
-                found = _decode_small_qr_region_payloads(crop)
-                if any(value != initial_payload for value in found):
+                if crop is not None and _check_region_payload_conflict(
+                    crop, initial_payload
+                ):
                     return False
-        return True
 
-    # Fallback targeted region verification when 4 registration marks are absent.
-    for oriented in (image, cv2.rotate(image, cv2.ROTATE_180)):
-        primary_crops = dict(_expected_qr_crop_candidates(oriented))
-        for key in ("tight", "broad_1"):
-            crop = primary_crops.get(key)
-            if crop is None:
-                continue
-            found = _decode_small_qr_region_payloads(crop)
-            if any(value != initial_payload for value in found):
-                return False
-        for _, crop in _expected_secondary_qr_crop_candidates(oriented):
-            found = _decode_small_qr_region_payloads(crop)
-            if any(value != initial_payload for value in found):
-                return False
     return True
 
 
