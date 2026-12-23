@@ -43,6 +43,7 @@ from scoreform.module_errors import (
     ScoreFormSourceTypeUnsupportedError,
 )
 from scoreform.page_scoring import ScoreFormPageDispatchResult
+from scoreform.qr_zxing_fallback import decode_qr_with_zxing
 from scoreform.qr_zxing_recovery import recover_qr_with_zxing
 from scoreform.retained_page import (
     SUPPORTED_RETAINED_SOURCE_EXTENSIONS,
@@ -53,7 +54,10 @@ from scoreform.retained_page import (
 from scoreform.scoring import (
     _qr_candidate_images,
     save_qr_failure_diagnostics_with_status,
+    warped_qr_fallback_candidates,
 )
+
+QR_PDF_RETRY_DPIS: tuple[int, ...] = (300, 400)
 
 FailureStage = Literal[
     "source_page_loading",
@@ -429,19 +433,57 @@ def validate_pds2_scan_source(source_file: str | Path) -> Path:
     return resolved
 
 
-def detect_qr_payload_text(
+def _detect_qr_with_warped_fallback(
     image: np.ndarray,
-    *,
-    retained_source: RetainedSourceScan,
-    source_page_number: int,
-    workspace_root: Path,
-) -> QrPayloadDetectionResult:
-    """Detect exact raw QR text without parsing or module-specific interpretation."""
-    if not isinstance(image, np.ndarray) or image.size == 0 or image.dtype != np.uint8:
-        error = ScoreFormQrUnreadableError(
-            "QR detection requires nonempty uint8 image data."
-        )
-        return QrPayloadDetectionResult(None, None, error=error)
+) -> tuple[Literal["decoded", "ambiguous", "no_qr"], str | None, str | None]:
+    """Run registration-warped and 180-degree QR fallback using OpenCV and ZXing."""
+    discovered: dict[str, str] = {}
+    zxing_available = True
+    try:
+        candidates = list(warped_qr_fallback_candidates(image))
+    except Exception:
+        return "no_qr", None, None
+
+    for label, candidate in candidates:
+        try:
+            detector = cv2.QRCodeDetector()
+            payload, _, _ = detector.detectAndDecode(candidate)
+        except Exception:
+            payload = ""
+        if payload:
+            discovered.setdefault(payload, f"opencv:{label}")
+            if len(discovered) > 1:
+                return "ambiguous", None, None
+
+        if zxing_available:
+            try:
+                zx = decode_qr_with_zxing(candidate)
+            except Exception:
+                zx = None
+            if zx is not None:
+                if zx.status == "unavailable":
+                    zxing_available = False
+                elif zx.has_candidates:
+                    for raw_text in zx.payload_texts:
+                        discovered.setdefault(raw_text, f"zxing-cpp:{label}")
+                        if len(discovered) > 1:
+                            return "ambiguous", None, None
+
+    if not discovered:
+        return "no_qr", None, None
+    raw_text, method = next(iter(discovered.items()))
+    return "decoded", raw_text, method
+
+
+def _detect_qr_payload_on_image(
+    image: np.ndarray,
+) -> tuple[
+    Literal["decoded", "ambiguous", "detector_error", "no_qr"],
+    str | None,
+    str | None,
+    Exception | None,
+]:
+    """Run OpenCV, ZXing, and warped/180-degree QR decoding on one image."""
     attempted = 0
     completed = 0
     last_detector_error: Exception | None = None
@@ -455,7 +497,7 @@ def detect_qr_payload_text(
             continue
         completed += 1
         if payload:
-            return QrPayloadDetectionResult(payload, method)
+            return "decoded", payload, method, None
     # Independent decoding is fallback-only. OpenCV success returns above.
     # Conflicting ZXing candidates are not chosen or routed automatically.
     try:
@@ -464,10 +506,43 @@ def detect_qr_payload_text(
         # Optional native decode or orchestration must never abort intake.
         recovery = None
     if recovery is not None and recovery.status == "decoded":
-        return QrPayloadDetectionResult(
-            recovery.raw_payload_text, recovery.decode_method
-        )
+        return "decoded", recovery.raw_payload_text, recovery.decode_method, None
     if recovery is not None and recovery.status == "ambiguous":
+        return "ambiguous", None, None, None
+
+    # Registration-warped and 180-degree orientation fallback runs only after
+    # standard OpenCV and ZXing passes find no QR.
+    warped_status, warped_payload, warped_method = _detect_qr_with_warped_fallback(
+        image
+    )
+    if warped_status == "decoded":
+        return "decoded", warped_payload, warped_method, None
+    if warped_status == "ambiguous":
+        return "ambiguous", None, None, None
+
+    if attempted and completed == 0:
+        return "detector_error", None, None, last_detector_error
+    return "no_qr", None, None, None
+
+
+def detect_qr_payload_text(
+    image: np.ndarray,
+    *,
+    retained_source: RetainedSourceScan,
+    source_page_number: int,
+    workspace_root: Path,
+) -> QrPayloadDetectionResult:
+    """Detect exact raw QR text without parsing or module-specific interpretation."""
+    if not isinstance(image, np.ndarray) or image.size == 0 or image.dtype != np.uint8:
+        error = ScoreFormQrUnreadableError(
+            "QR detection requires nonempty uint8 image data."
+        )
+        return QrPayloadDetectionResult(None, None, error=error)
+
+    status, payload, method, last_error = _detect_qr_payload_on_image(image)
+    if status == "decoded":
+        return QrPayloadDetectionResult(payload, method)
+    if status == "ambiguous":
         diagnostics = save_qr_failure_diagnostics_with_status(
             image,
             f"{retained_source.source_scan_id}_source",
@@ -483,10 +558,55 @@ def detect_qr_payload_text(
                 "Independent QR decoding found conflicting payloads; review required."
             ),
         )
-    if attempted and completed == 0:
+    if status == "detector_error":
         failure = ScoreFormQrUnreadableError("QR image detection failed.")
-        failure.__cause__ = last_detector_error
+        failure.__cause__ = last_error
         return QrPayloadDetectionResult(None, None, error=failure)
+
+    # For PDF sources, retry failed pages at higher rasterization DPIs before
+    # failing closed, since default 200 DPI conversion can downsample 300+ DPI scans.
+    is_pdf = (
+        isinstance(retained_source, RetainedSourceScan)
+        and retained_source.retained_source_path.suffix.lower() == ".pdf"
+    )
+    if is_pdf:
+        for retry_dpi in QR_PDF_RETRY_DPIS:
+            try:
+                retry_image = load_retained_page_for_qr(
+                    retained_source,
+                    source_page_number,
+                    workspace_root=workspace_root,
+                    dpi=retry_dpi,
+                )
+            except Exception:
+                continue
+            retry_status, retry_payload, retry_method, _ = _detect_qr_payload_on_image(
+                retry_image
+            )
+            if retry_status == "decoded":
+                labeled_method = (
+                    f"{retry_method}@{retry_dpi}dpi"
+                    if retry_method
+                    else f"pdf@{retry_dpi}dpi"
+                )
+                return QrPayloadDetectionResult(retry_payload, labeled_method)
+            if retry_status == "ambiguous":
+                diagnostics = save_qr_failure_diagnostics_with_status(
+                    retry_image,
+                    f"{retained_source.source_scan_id}_source",
+                    source_page_number,
+                    workspace_root=workspace_root,
+                )
+                return QrPayloadDetectionResult(
+                    None,
+                    None,
+                    diagnostic_paths=diagnostics.paths,
+                    diagnostic_errors=diagnostics.errors,
+                    error=ScoreFormQrUnreadableError(
+                        "Independent QR decoding found conflicting payloads; review required."
+                    ),
+                )
+
     diagnostics = save_qr_failure_diagnostics_with_status(
         image,
         f"{retained_source.source_scan_id}_source",

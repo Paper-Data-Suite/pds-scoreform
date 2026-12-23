@@ -140,10 +140,10 @@ def test_real_pdf_has_native_qr_geometry_and_no_embedded_image(layout_id):
     assert b" f*" in pdf or b" f" in pdf  # Filled, not stroked QR path
 
 
-def test_legacy_image_helper_kept_and_error_correction_unchanged():
+def test_legacy_image_helper_kept_and_error_correction_is_m():
     matrix = _build_qr(PDS2_PAYLOAD).get_matrix()
     assert matrix
-    assert _build_qr(PDS2_PAYLOAD).error_correction == qrcode.constants.ERROR_CORRECT_L
+    assert _build_qr(PDS2_PAYLOAD).error_correction == qrcode.constants.ERROR_CORRECT_M
     image = make_qr_image(PDS2_PAYLOAD)
     assert image.getSize()[0] == len(matrix) * 10
     assert image.getSize()[1] == len(matrix) * 10

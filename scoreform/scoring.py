@@ -781,6 +781,14 @@ def _tight_qr_crop_attempts(crop):
         255,
         cv2.THRESH_BINARY | cv2.THRESH_OTSU,
     )[1]
+    adaptive = cv2.adaptiveThreshold(
+        gray,
+        255,
+        cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
+        cv2.THRESH_BINARY,
+        31,
+        10,
+    )
     kernel = np.ones((2, 2), dtype=np.uint8)
     opened = cv2.morphologyEx(threshold, cv2.MORPH_OPEN, kernel)
     closed = cv2.morphologyEx(threshold, cv2.MORPH_CLOSE, kernel)
@@ -788,6 +796,7 @@ def _tight_qr_crop_attempts(crop):
     prepared = [
         ("grayscale normalized", normalized),
         ("otsu threshold", threshold),
+        ("adaptive threshold", adaptive),
         ("otsu opened", opened),
         ("otsu closed", closed),
     ]
@@ -833,6 +842,149 @@ def _tight_qr_crop_attempts(crop):
                 interpolation=cv2.INTER_CUBIC,
             ),
         )
+
+
+def warp_image_for_qr_fallback(img, layout: AnswerSheetLayout | None = None):
+    """Warp a raw scan to canonical template space using its 4 registration marks.
+
+    Returns the warped BGR image when all 4 corner registration marks are
+    confidently detected, or None otherwise. Never writes diagnostic files.
+    """
+    if (
+        not isinstance(img, np.ndarray)
+        or img.size == 0
+        or img.dtype != np.uint8
+        or img.ndim not in (2, 3)
+    ):
+        return None
+    resolved = get_layout() if layout is None else layout
+    gray = _as_grayscale(img)
+    blurred = cv2.GaussianBlur(gray, (5, 5), 0)
+    thresh = cv2.threshold(
+        blurred,
+        0,
+        255,
+        cv2.THRESH_BINARY_INV | cv2.THRESH_OTSU,
+    )[1]
+    img_h, img_w = img.shape[:2]
+    _, corner_centers = _find_registration_mark_centers(
+        thresh, img_w, img_h, resolved
+    )
+    if len(corner_centers) != 4:
+        return None
+    rect = order_points(np.array(corner_centers, dtype="float32"))
+    matrix = cv2.getPerspectiveTransform(rect, resolved.dst_points)
+    return cv2.warpPerspective(
+        img,
+        matrix,
+        (resolved.img_width, resolved.img_height),
+    )
+
+
+def _canonical_qr_crop(
+    warped,
+    qr_x: int,
+    qr_y: int,
+    qr_size: int,
+):
+    """Extract a generously padded crop around a template QR region."""
+    margin = max(40, int(round(qr_size * 0.45)))
+    x1 = max(0, qr_x - margin)
+    y1 = max(0, qr_y - margin)
+    x2 = min(warped.shape[1], qr_x + qr_size + margin)
+    y2 = min(warped.shape[0], qr_y + qr_size + margin)
+    if x2 <= x1 or y2 <= y1:
+        return None
+    return warped[y1:y2, x1:x2]
+
+
+def _expected_secondary_qr_crop_candidates(img):
+    """Yield lower-margin crops around the redundant secondary ScoreForm QR."""
+    h, w = img.shape[:2]
+    crop_bounds = [
+        ("secondary_tight", 0.56, 0.80, 0.79, 0.97),
+        ("secondary_broad", 0.48, 0.74, 0.86, 1.00),
+    ]
+    for label, x1f, y1f, x2f, y2f in crop_bounds:
+        x1 = max(0, int(w * x1f))
+        y1 = max(0, int(h * y1f))
+        x2 = min(w, int(w * x2f))
+        y2 = min(h, int(h * y2f))
+        if x2 > x1 and y2 > y1:
+            yield label, img[y1:y2, x1:x2]
+
+
+def warped_qr_fallback_candidates(img, layout: AnswerSheetLayout | None = None):
+    """Yield registration-warped, secondary-QR, and 180-degree QR crops as fallback.
+
+    Only intended for pages where raw primary QR detection failed (e.g. skewed,
+    shifted, upside-down, or primary-QR-damaged scans).
+    """
+    resolved = get_layout() if layout is None else layout
+    warped = warp_image_for_qr_fallback(img, resolved)
+    if warped is not None:
+        qr_regions = (
+            ("qr", resolved.qr_x, resolved.qr_y, resolved.qr_size),
+            (
+                "secondary-qr",
+                resolved.secondary_qr_x,
+                resolved.secondary_qr_y,
+                resolved.secondary_qr_size,
+            ),
+        )
+        orientations = (
+            ("warped", warped),
+            ("warped-180", cv2.rotate(warped, cv2.ROTATE_180)),
+        )
+        for prefix, oriented in orientations:
+            for region_label, rx, ry, rsize in qr_regions:
+                crop = _canonical_qr_crop(oriented, rx, ry, rsize)
+                if crop is None:
+                    continue
+                gray = _as_grayscale(crop)
+                otsu = cv2.threshold(
+                    cv2.GaussianBlur(gray, (3, 3), 0),
+                    0,
+                    255,
+                    cv2.THRESH_BINARY | cv2.THRESH_OTSU,
+                )[1]
+                adaptive = cv2.adaptiveThreshold(
+                    gray,
+                    255,
+                    cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
+                    cv2.THRESH_BINARY,
+                    31,
+                    10,
+                )
+                yield f"{prefix} {region_label} crop", crop
+                yield f"{prefix} {region_label} crop 2x", cv2.resize(
+                    crop, None, fx=2.0, fy=2.0, interpolation=cv2.INTER_NEAREST
+                )
+                yield f"{prefix} {region_label} crop otsu", otsu
+                yield f"{prefix} {region_label} crop adaptive", adaptive
+        return
+
+    # If 4 registration marks were not found (e.g. clipped margins), still check
+    # unwarped secondary-QR crops and upside-down (180-degree) crops.
+    if isinstance(img, np.ndarray) and img.size > 0 and img.ndim in (2, 3):
+        for label, crop in _expected_secondary_qr_crop_candidates(img):
+            yield label, crop
+            yield f"{label} 2x", cv2.resize(
+                crop, None, fx=2.0, fy=2.0, interpolation=cv2.INTER_NEAREST
+            )
+        rotated_180 = cv2.rotate(img, cv2.ROTATE_180)
+        crops = dict(_expected_qr_crop_candidates(rotated_180))
+        tight = crops.get("tight")
+        if tight is not None:
+            yield "rotated-180 tight", tight
+            yield "rotated-180 tight 2x", cv2.resize(
+                tight, None, fx=2.0, fy=2.0, interpolation=cv2.INTER_NEAREST
+            )
+        broad = crops.get("broad_1")
+        if broad is not None:
+            yield "rotated-180 broad", broad
+        for label, crop in _expected_secondary_qr_crop_candidates(rotated_180):
+            yield f"rotated-180 {label}", crop
 
 
 def _qr_candidate_images(img):

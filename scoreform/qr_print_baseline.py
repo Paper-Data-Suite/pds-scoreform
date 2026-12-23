@@ -12,7 +12,7 @@ import qrcode
 from scoreform.layouts import AnswerSheetLayout
 
 QR_BORDER_MODULES = 4  # Existing templates.QR_QUIET_ZONE_MODULES.
-QR_ERROR_CORRECTION = qrcode.constants.ERROR_CORRECT_L
+QR_ERROR_CORRECTION = qrcode.constants.ERROR_CORRECT_M
 PDF_POINTS_PER_INCH = 72.0
 
 
@@ -26,7 +26,7 @@ class QrPrintBaseline:
     size_inches: float
     module_points: float
     module_inches: float
-    error_correction: str = "L"
+    error_correction: str = "M"
     border_modules: int = QR_BORDER_MODULES
 
 

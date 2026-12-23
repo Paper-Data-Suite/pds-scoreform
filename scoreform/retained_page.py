@@ -211,7 +211,23 @@ def _valid_bgr(image: object) -> np.ndarray:
     return image
 
 
-def _load_pdf_page(path: Path, page_number: int) -> np.ndarray:
+def _pdf_dpi(value: object) -> int | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or not (72 <= value <= 600):
+        raise ScoreFormRetainedPageError(
+            "PDF extraction dpi must be an integer between 72 and 600."
+        )
+    return value
+
+
+def _load_pdf_page(
+    path: Path,
+    page_number: int,
+    *,
+    dpi: int | None = None,
+) -> np.ndarray:
+    resolved_dpi = _pdf_dpi(dpi)
     try:
         from pdf2image import convert_from_path
         from pdf2image.exceptions import (
@@ -224,11 +240,19 @@ def _load_pdf_page(path: Path, page_number: int) -> np.ndarray:
             "PDF page extraction requires the pdf2image package."
         ) from error
     try:
-        pages = convert_from_path(
-            path,
-            first_page=page_number,
-            last_page=page_number,
-        )
+        if resolved_dpi is None:
+            pages = convert_from_path(
+                path,
+                first_page=page_number,
+                last_page=page_number,
+            )
+        else:
+            pages = convert_from_path(
+                path,
+                first_page=page_number,
+                last_page=page_number,
+                dpi=resolved_dpi,
+            )
     except PDFInfoNotInstalledError as error:
         raise ScoreFormRetainedPageError(
             "PDF page extraction requires an available Poppler installation."
@@ -305,12 +329,14 @@ def load_retained_source_page(
     source_page_number: int,
     *,
     workspace_root: Path,
+    dpi: int | None = None,
 ) -> RetainedPageImage:
     """Load only the requested retained-source page as OpenCV BGR."""
     page_number = _page_number(source_page_number)
+    resolved_dpi = _pdf_dpi(dpi)
     path = validate_retained_source(retained_source, workspace_root=workspace_root)
     if path.suffix.lower() == ".pdf":
-        image = _load_pdf_page(path, page_number)
+        image = _load_pdf_page(path, page_number, dpi=resolved_dpi)
     else:
         if page_number != 1:
             raise ScoreFormRetainedPageError(
@@ -341,10 +367,12 @@ def load_retained_page_for_qr(
     source_page_number: int,
     *,
     workspace_root: Path,
+    dpi: int | None = None,
 ) -> np.ndarray:
     """Load one retained page as nonempty uint8 OpenCV BGR data for QR detection."""
     return load_retained_source_page(
         retained_source,
         source_page_number,
         workspace_root=workspace_root,
+        dpi=dpi,
     ).image
