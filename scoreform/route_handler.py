@@ -394,14 +394,62 @@ def handle_scoreform_route(
             debug_dir=debug_dir,
         )
     except ScoreFormPageScoringError as error:
-        _authorize_diagnostic_paths(error.diagnostic_paths, debug_dir=debug_dir)
-        _emit_diagnostic_artifact_warning_event(
-            workspace_root,
-            context=context,
-            debug_dir=debug_dir,
-            warnings=error.diagnostic_warnings,
-        )
-        raise
+        if (
+            error.diagnostic_code == "orientation_uncertain"
+            and retained_source.retained_source_path.suffix.lower() == ".pdf"
+        ):
+            recovered_result = None
+            last_error = error
+            for retry_dpi in (300, 400):
+                try:
+                    retry_page = load_retained_source_page(
+                        retained_source,
+                        source_page_number,
+                        workspace_root=workspace_root,
+                        dpi=retry_dpi,
+                    )
+                    recovered_result = score_authoritative_answer_sheet_page(
+                        retry_page.image,
+                        page_context=context,
+                        assignment=assignment,
+                        route_id=resolution.locator.route_id,
+                        source_scan_id=retry_page.source_scan_id,
+                        source_page_number=retry_page.source_page_number,
+                        retained_source_relative_path=(
+                            retry_page.retained_source_relative_path
+                        ),
+                        source_sha256=retry_page.source_sha256,
+                        debug_dir=debug_dir,
+                    )
+                    break
+                except ScoreFormPageScoringError as retry_error:
+                    last_error = retry_error
+                    if retry_error.diagnostic_code == "orientation_contradictory":
+                        break
+                except Exception:
+                    continue
+            if recovered_result is not None:
+                result = recovered_result
+            else:
+                _authorize_diagnostic_paths(
+                    last_error.diagnostic_paths, debug_dir=debug_dir
+                )
+                _emit_diagnostic_artifact_warning_event(
+                    workspace_root,
+                    context=context,
+                    debug_dir=debug_dir,
+                    warnings=last_error.diagnostic_warnings,
+                )
+                raise last_error
+        else:
+            _authorize_diagnostic_paths(error.diagnostic_paths, debug_dir=debug_dir)
+            _emit_diagnostic_artifact_warning_event(
+                workspace_root,
+                context=context,
+                debug_dir=debug_dir,
+                warnings=error.diagnostic_warnings,
+            )
+            raise
     validated = _validate_handler_result(
         result,
         resolution=resolution,

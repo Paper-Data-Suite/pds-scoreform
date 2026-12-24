@@ -13,6 +13,10 @@ from scoreform.menu_navigation import (
     print_invalid_navigation,
     print_scoreform_navigation_options,
 )
+from scoreform.scan_duplicate_preflight import (
+    check_duplicate_scan_content,
+    format_duplicate_scan_warning,
+)
 from scoreform.workflows import (
     clear_screen,
     discover_pds2_scans_in_inbox,
@@ -105,6 +109,29 @@ def run_menu_qr_aware_routed_scoring(
     context_session: AssignmentContextSession | None = None,
 ):
     """Run the menu's continuous retained PDS2 scan-to-results workflow."""
+    root = workspace.get_scoreform_workspace_root()
+    try:
+        preflight = check_duplicate_scan_content(input_file, workspace_root=root)
+    except (OSError, ValueError):
+        preflight = None
+    if preflight is not None and preflight.is_duplicate:
+        clear_screen()
+        print_menu_header("Duplicate Scan Detected")
+        print(format_duplicate_scan_warning(preflight))
+        print()
+        confirm = input(
+            "Continue processing this identical scan anyway? [y/N]: "
+        ).strip().casefold()
+        if confirm not in {"y", "yes"}:
+            print()
+            print(
+                "Scan processing cancelled. Existing retained evidence and "
+                "results are unchanged."
+            )
+            print()
+            pause_for_user()
+            return 0
+
     session = (
         AssignmentContextSession() if context_session is None else context_session
     )

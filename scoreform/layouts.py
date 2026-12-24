@@ -65,6 +65,9 @@ class AnswerSheetLayout:
     question_slots: tuple[QuestionSlot, ...]
     page_context_x: int
     page_context_y: int
+    secondary_qr_x: int = 790
+    secondary_qr_y: int = 1405
+    secondary_qr_size: int = ISSUE225_QR_SIZE_TEMPLATE
     header_title_y: int = 220
     identity_context_x: int = 150
     identity_context_y: int = 350

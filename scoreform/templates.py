@@ -580,18 +580,19 @@ def build_qr_payload(locator: RouteLocator) -> str:
 
 
 def _build_qr(payload):
-    """Build the existing canonical PDS2 QR matrix, quiet zone included.
+    """Build the canonical PDS2 QR matrix with M-level error correction.
 
-    Preserve historical payload, encoding, error correction L and four-module
-    border; only the way the print PDF paints the resulting matrix changes.
+    Preserves the canonical PDS2 payload and four-module quiet zone while
+    using M-level Reed-Solomon error correction (~15% recoverable codeword
+    capacity under QR specification conditions, up from ~7% at level L).
     """
     import qrcode
 
     qr = qrcode.QRCode(
         version=1,
-        error_correction=qrcode.constants.ERROR_CORRECT_L,
+        error_correction=qrcode.constants.ERROR_CORRECT_M,
         box_size=10,
-        border=QR_QUIET_ZONE_MODULES,
+        border=4,
     )
     qr.add_data(payload)
     qr.make(fit=True)
@@ -654,8 +655,8 @@ def _draw_qr_vector(c, payload: str, x: float, top: float, size: float) -> None:
         c.restoreState()
 
 
-def draw_qr_code(c, route, layout):
-    """Draw only an already verified page route's canonical vector QR."""
+def _validated_canonical_route_payload(route) -> str:
+    """Validate a registered route and return its canonical PDS2 payload."""
     if not isinstance(route, RegisteredAnswerSheetPageRoute):
         raise TypeError("QR drawing requires a registered answer-sheet page route.")
     validate_answer_sheet_page_route(route.route)
@@ -664,7 +665,12 @@ def draw_qr_code(c, route, layout):
     payload = build_qr_payload(route.locator)
     if payload != route.payload_text:
         raise ValueError("Registered route payload is not canonical.")
+    return payload
 
+
+def draw_qr_code(c, route, layout):
+    """Draw only an already verified page route's canonical vector QR."""
+    payload = _validated_canonical_route_payload(route)
     pd_x, pd_top = _pdf_coord(layout.qr_x, layout.qr_y, layout)
     pd_size = layout.qr_size * layout.pdf_scale
     try:
@@ -672,6 +678,67 @@ def draw_qr_code(c, route, layout):
         return None
     except Exception as error:
         raise RuntimeError(f"Error drawing QR code: {error}") from error
+
+
+def _secondary_qr_rectangle(layout: AnswerSheetLayout) -> PdfRectangle:
+    left, top = _pdf_coord(layout.secondary_qr_x, layout.secondary_qr_y, layout)
+    size = layout.secondary_qr_size * layout.pdf_scale
+    return PdfRectangle(left, top - size, left + size, top)
+
+
+def _validate_secondary_qr_geometry(layout: AnswerSheetLayout) -> PdfRectangle:
+    """Ensure the redundant secondary QR is inside the page and collision-free."""
+    secondary = _secondary_qr_rectangle(layout)
+    page_bounds = PdfRectangle(
+        0.0, 0.0, float(layout.pdf_width), float(layout.pdf_height)
+    )
+    _require_inside(secondary, page_bounds, "Secondary QR symbol")
+    primary_left, primary_top = _pdf_coord(layout.qr_x, layout.qr_y, layout)
+    primary_size = layout.qr_size * layout.pdf_scale
+    primary = PdfRectangle(
+        primary_left,
+        primary_top - primary_size,
+        primary_left + primary_size,
+        primary_top,
+    )
+    _require_clear(secondary, primary, "Secondary QR symbol and primary QR")
+    for registration in _registration_rectangles(layout):
+        _require_clear(
+            secondary,
+            registration,
+            "Secondary QR symbol and registration mark",
+        )
+    for slot in layout.question_slots:
+        for box in slot.boxes:
+            box_left, box_top = _pdf_coord(box.x, box.y, layout)
+            box_size = box.size * layout.pdf_scale
+            # Include choice letter clearance to the right of the box.
+            label_width = (layout.choice_label_offset + 20) * layout.pdf_scale
+            box_rect = PdfRectangle(
+                box_left,
+                box_top - box_size,
+                box_left + box_size + label_width,
+                box_top,
+            )
+            _require_clear(
+                secondary,
+                box_rect,
+                "Secondary QR symbol and question box",
+                clearance=HEADER_QUESTION_CLEARANCE,
+            )
+    return secondary
+
+
+def draw_secondary_qr_code(c, route, layout):
+    """Draw a redundant canonical vector QR in the bottom margin as a failsafe."""
+    payload = _validated_canonical_route_payload(route)
+    secondary = _validate_secondary_qr_geometry(layout)
+    pd_size = secondary.right - secondary.left
+    try:
+        _draw_qr_vector(c, payload, secondary.left, secondary.top, pd_size)
+        return None
+    except Exception as error:
+        raise RuntimeError(f"Error drawing secondary QR code: {error}") from error
 
 
 def _validate_render_context(assignment_data, student_data, route, layout):
@@ -756,8 +823,9 @@ def draw_student_answer_sheet_page(c, assignment_data, student_data, route, layo
             c.drawString(letter_x, letter_y, box.choice)
             c.setFont("Helvetica", layout.question_font_size)
 
-    # Draw QR code
+    # Draw primary (top-right) and redundant secondary (bottom) QR codes
     draw_qr_code(c, route, layout)
+    draw_secondary_qr_code(c, route, layout)
     return None
 
 

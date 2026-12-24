@@ -38,6 +38,7 @@ from scoreform.diagnostic_artifacts import (
 from scoreform.diagnostic_events import list_diagnostic_events
 from scoreform.folders import setup_assignment_folder
 from scoreform.guided_scan_results import build_guided_scan_summary
+from scoreform.layouts import get_layout
 from scoreform.module_errors import ScoreFormPageScoringError
 from scoreform.pds2_scan_dispatch import QrPayloadDetectionResult
 from scoreform.results import load_routed_results_history
@@ -199,6 +200,16 @@ def _source_image(*, corners: bool) -> np.ndarray:
                 (0, 0, 0),
                 -1,
             )
+        layout = get_layout()
+        for slot in layout.question_slots[:2]:
+            for box in slot.boxes:
+                cv2.rectangle(
+                    image,
+                    (box.x, box.y),
+                    (box.x + box.size, box.y + box.size),
+                    (0, 0, 0),
+                    2,
+                )
     return image
 
 

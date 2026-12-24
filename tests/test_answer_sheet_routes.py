@@ -525,7 +525,14 @@ def test_identity_geometry_and_visible_text_are_safe_for_each_layout(
         layout.qr_x + layout.qr_size,
         layout.qr_y + layout.qr_size,
     )
+    secondary_qr = (
+        layout.secondary_qr_x,
+        layout.secondary_qr_y,
+        layout.secondary_qr_x + layout.secondary_qr_size,
+        layout.secondary_qr_y + layout.secondary_qr_size,
+    )
     assert not _rectangles_intersect(identity, qr)
+    assert not _rectangles_intersect(identity, secondary_qr)
     for x, y in layout.registration_marks:
         mark = (x, y, x + layout.registration_size, y + layout.registration_size)
         assert not _rectangles_intersect(identity, mark)
@@ -561,6 +568,6 @@ def test_identity_geometry_and_visible_text_are_safe_for_each_layout(
     assert "Page 1 of 1" in canvas.text
     assert expected_range in canvas.text
     assert canvas.state_depth == 0
-    assert len(canvas.vector_paths) == 1
-    assert len(canvas.vector_paths[0]) > 0
+    assert len(canvas.vector_paths) == 2
+    assert all(len(path) > 0 for path in canvas.vector_paths)
     assert canvas.raster_images == 0

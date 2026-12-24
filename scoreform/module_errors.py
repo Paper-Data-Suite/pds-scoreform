@@ -40,6 +40,8 @@ PAGE_SCORING_DIAGNOSTIC_CODES = frozenset(
     {
         "page_scoring_error",
         "registration_marks_missing",
+        "orientation_uncertain",
+        "orientation_contradictory",
         "omr_processing_failed",
         "malformed_page_result",
         "diagnostic_write_failed",

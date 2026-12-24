@@ -14,7 +14,7 @@ def test_current_layout_geometry_is_characterized(layout_id):
     assert result.size_points == pytest.approx(69.6)
     assert result.size_inches == pytest.approx(69.6 / 72.0)
     assert result.border_modules == 4
-    assert result.error_correction == "L"
+    assert result.error_correction == "M"
     assert result.matrix_modules >= 21
     assert result.total_modules == result.matrix_modules + 8
     assert result.module_inches > 0
