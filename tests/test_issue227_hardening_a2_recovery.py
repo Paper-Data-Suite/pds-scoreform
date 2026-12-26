@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from pathlib import Path
 
+import legacy_class_pair_fixture as pair
 import pytest
 from pds_core.class_metadata import (
     create_class_metadata,
@@ -14,7 +15,7 @@ from pds_core.class_metadata import (
 from pds_core.classes import load_class_roster, write_class_roster
 from pds_core.routes import class_metadata_path, class_roster_path
 
-from scoreform import class_pair_commit as pair
+from scoreform.class_pair_commit import ClassPairCommitError
 from scoreform.class_pair_recovery import (
     ClassPairRecoveryError,
     inspect_class_pair_recovery,
@@ -121,7 +122,7 @@ def test_unresolved_intent_blocks_subsequent_scoreform_write(
     with pytest.raises(KeyboardInterrupt):
         _commit(tmp_path)
     baseline = class_metadata_path(tmp_path, CLASS).read_bytes()
-    with pytest.raises(pair.ClassPairCommitError, match="journal") as caught:
+    with pytest.raises(ClassPairCommitError, match="journal") as caught:
         _commit(tmp_path, "2", overwrite=True)
     assert caught.value.partial
     assert class_metadata_path(tmp_path, CLASS).read_bytes() == baseline
@@ -199,7 +200,7 @@ def test_reentry_during_active_transaction_is_blocked(
     def concurrent(*args: object, **kwargs: object) -> object:
         try:
             _commit(tmp_path, suffix="other", overwrite=True)
-        except pair.ClassPairCommitError as error:
+        except ClassPairCommitError as error:
             denied.append((error.partial, "journal" in str(error)))
         else:
             pytest.fail("Second paired writer was not excluded")
@@ -218,7 +219,7 @@ def test_normal_roster_failure_removes_journal_after_rollback(
         raise OSError("synthetic failure")
 
     monkeypatch.setattr(pair, "write_class_roster", failed)
-    with pytest.raises(pair.ClassPairCommitError, match="restored"):
+    with pytest.raises(ClassPairCommitError, match="restored"):
         _commit(tmp_path)
     assert not intent_path(tmp_path, CLASS).exists()
     assert recover_class_pair(tmp_path, CLASS) == "none"
@@ -284,3 +285,19 @@ def test_invalid_encoded_backup_blocks_manual_recovery(
     with pytest.raises(ClassPairRecoveryError, match="invalid"):
         recover_class_pair(tmp_path, CLASS)
     assert path.exists()
+
+
+def test_existing_historical_journal_with_history_refuses_recovery(tmp_path, monkeypatch):
+    def interrupt(*args, **kwargs):
+        raise KeyboardInterrupt("after metadata")
+
+    monkeypatch.setattr(pair, "write_class_roster", interrupt)
+    with pytest.raises(KeyboardInterrupt):
+        _commit(tmp_path)
+    history = class_roster_path(tmp_path, CLASS).parent / "enrollment_history"
+    history.mkdir()
+    before = {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
+    assert inspect_class_pair_recovery(tmp_path, CLASS) == "conflict"
+    with pytest.raises(ClassPairRecoveryError):
+        recover_class_pair(tmp_path, CLASS)
+    assert {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()} == before

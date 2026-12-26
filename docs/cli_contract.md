@@ -595,8 +595,10 @@ scoreform setup-assignment <assignment.json> <roster.csv>
   module to be installed and never prints student or logical-page fields.
 * `validate-assignment` validates one assignment JSON file.
 * `validate-roster` validates one roster CSV file.
-* `setup-assignment` validates both inputs, creates managed class and assignment
-  folders, and copies the source files into that structure.
+* `setup-assignment` validates both inputs and creates managed assignment
+  folders only after the existing canonical Core roster matches the input. It
+  never creates or replaces a roster; missing, conflicting, redirected or
+  incomplete class state is refused before assignment setup.
 
 These operations are non-interactive when invoked directly. They must not clear
 the terminal, pause for input, or invoke menu file pickers.
@@ -608,16 +610,22 @@ The teacher-facing main menu currently provides:
 ```text
 1. Assignment Management
 2. Roster Management
-3. Workspace Settings
+3. Workspace & Classroom Management
+S. Scan Filing Settings
 4. Help
+6. Notes & Tasks (:notes; interactive only)
 Q. Quit
 ```
 
 Assignment Management includes assignment creation, editing, and validation,
 answer-sheet generation, scan scoring, plain-paper A-D result entry, read-only
-assignment results viewing, QR decoding, and scan review. Roster Management includes roster creation, viewing, editing,
-and validation. Workspace Settings includes show, set, validate/create, reset
-actions, School Year Settings, and ScoreForm Scan Filing Mode. The scan-filing
+assignment results viewing, QR decoding, and scan review. Roster Management
+retains viewing, validation and updating answer sheets; native class creation
+and edit saves are disabled. Shared classroom administration is held pending
+a corrected Core release (#263) and qualification; no legacy write fallback.
+Direct workspace and school-year CLI contracts remain. Notes & Tasks is offered
+only at safe interactive Home and Assignment Management menu choices, with
+Core capability checks and caller context revalidation. The scan-filing
 menu shows the effective mode and offers `copy`, `move`, `off`, and reset.
 Enabling `move` interactively requires typing `MOVE` after the direct-child
 cleanup rule is displayed.
@@ -664,19 +672,12 @@ discovers classes and assignments, opens the selected assignment-local
 and `Attempts` table. Duplicate scored rows are summarized per student for
 display only; ScoreForm does not choose an official grade attempt.
 
-The Roster Management edit workflow is menu-only. It discovers existing class
-rosters, loads the selected canonical class roster through `pds-core`, stages
-add/edit/remove changes in memory, and writes only after explicit save
-confirmation. Canceling without saving does not write. If staged changes exist,
-discard requires typing `DISCARD`.
-
-Roster editing uses shared `pds-core` roster contracts and mutation semantics.
-It can add a student, edit `last_name`, `first_name`, `period`, and existing
-optional fields, and remove a student from the active roster. It does not allow
-changing `student_id`. Removing a student means removing that student from the
-active roster CSV only; generated PDFs, class packets, assignment folders,
-assignment JSON, historical results, scans, and scan evidence are not deleted or
-rewritten.
+Shared class and roster mutation belongs to Core. ScoreForm refuses new native
+class-pair transactions, canonical CSV exports and legacy roster edits while
+the corrected Core composition is qualified. For a historical interrupted
+ScoreForm pair transaction, the existing recovery utility remains available
+only with exclusive maintenance coordination and verified old journal state;
+it refuses if enrollment history is present. No recovery is automatic.
 
 During assignment creation, the standards alignment prompt allows teachers to
 skip standards or select a PDS Core standards profile. Standards in the profile

@@ -2,7 +2,7 @@
 
 import os
 
-from pds_core.classes import load_class_roster, write_class_roster
+from pds_core.classes import load_class_roster
 from pds_core.rosters import (
     RosterError,
     RosterValidationError,
@@ -10,12 +10,6 @@ from pds_core.rosters import (
     add_student_record,
     remove_student_record,
     replace_student_record,
-)
-from pds_core.routes import (
-    class_metadata_path as core_class_metadata_path,
-)
-from pds_core.routes import (
-    class_roster_path as core_class_roster_path,
 )
 from pds_core.school_years import (
     SchoolYearStateError,
@@ -31,7 +25,7 @@ from scoreform.menu_navigation import (
     print_scoreform_navigation_options,
 )
 from scoreform.roster import _core_roster_to_legacy_dict, load_roster
-from scoreform.validation import is_safe_identifier, validate_identifier
+from scoreform.roster_write_policy import NATIVE_ROSTER_REFUSAL
 from scoreform.workflows import (
     clear_screen,
     discover_class_assignments,
@@ -40,8 +34,6 @@ from scoreform.workflows import (
     parse_single_selection,
     pause_for_user,
     print_menu_header,
-    suggest_class_id,
-    write_roster_with_class_metadata,
 )
 
 
@@ -296,6 +288,7 @@ def _prompt_remove_student_from_roster(roster):
 def prompt_edit_class_roster():
     """Interactive workflow for staging and saving edits to a class roster."""
     print_menu_header("Edit Class Roster")
+    print(NATIVE_ROSTER_REFUSAL)
 
     available_classes = discover_class_rosters()
     if not available_classes:
@@ -349,7 +342,7 @@ def prompt_edit_class_roster():
         print("2. Edit student")
         print("3. Remove student from active roster")
         print("4. View current roster")
-        print("5. Save changes")
+        print("5. Save changes (disabled; use PDS Core)")
         print_scoreform_navigation_options()
         print()
 
@@ -410,19 +403,11 @@ def prompt_edit_class_roster():
             if confirmation != "SAVE":
                 print("Cancelled: save not confirmed.")
                 continue
-            try:
-                saved_path = os.fspath(
-                    write_class_roster(
-                        workspace_root,
-                        staged_roster,
-                        overwrite=True,
-                    )
-                )
-            except RosterError as e:
-                print(f"Error: Could not save roster: {e}")
-                continue
-            print(f"Saved roster: {saved_path}")
-            return _offer_sheet_regeneration_after_save(class_id)
+            # No native writer is qualified. Even a compatibility-injected
+            # writer must not receive the staged proposal.
+            print(NATIVE_ROSTER_REFUSAL)
+            print("Staged changes were discarded. No roster was changed.")
+            return 1
 
         elif choice == "6":
             if dirty:
@@ -538,120 +523,10 @@ def prompt_school_year_for_roster(workspace_root):
 
 
 def prompt_create_roster():
-    """Interactive prompt to create a new roster.
-
-    Returns 0 on success, 1 on cancellation or error.
-    """
+    """Refuse unsupported paired class publication before either file is touched."""
     print_menu_header("Create a Class Roster")
-
-    class_name = input("Class name: ").strip()
-    if not class_name:
-        print("Error: class name is required.")
-        return 1
-
-    suggested_class_id = suggest_class_id(class_name)
-    class_id = ""
-    if is_safe_identifier(suggested_class_id):
-        print(f"Suggested class_id: {suggested_class_id}")
-        class_id = input("Press Enter to accept, or type a different class_id: ").strip()
-        if not class_id:
-            class_id = suggested_class_id
-    else:
-        print("Could not create a safe class_id suggestion from that class name.")
-        class_id = input("Enter a valid class_id: ").strip()
-
-    if not class_id:
-        print("Error: class_id is required.")
-        return 1
-    if not validate_identifier("class_id", class_id, context="roster"):
-        return 1
-
-    workspace_root = workspace.get_scoreform_workspace_root()
-    output_path = os.fspath(core_class_roster_path(workspace_root, class_id))
-    metadata_path = os.fspath(core_class_metadata_path(workspace_root, class_id))
-
-    if not confirm_class_files_overwrite(output_path, metadata_path, class_id):
-        print("Cancelled: class file overwrite not confirmed.")
-        return 1
-
-    school_year = prompt_school_year_for_roster(workspace_root)
-    if school_year is None:
-        return 1
-
-    period = input("Period: ").strip()
-    if not period:
-        print("Error: period is required.")
-        return 1
-
-    students = []
-    print()
-    print("Enter students one at a time. Press Ctrl+C to exit, or enter empty data to stop adding students.")
-    print()
-
-    try:
-        while True:
-            print(f"Student #{len(students) + 1}:")
-            student_id = input("  student_id: ").strip()
-            if not student_id:
-                if len(students) == 0:
-                    print("Error: At least one student is required.")
-                    return 1
-                break
-            if not validate_identifier("student_id", student_id, context="roster"):
-                return 1
-
-            while True:
-                last_name = input("  last_name: ").strip()
-                if last_name:
-                    break
-                print("  Error: last_name is required.")
-
-            while True:
-                first_name = input("  first_name: ").strip()
-                if first_name:
-                    break
-                print("  Error: first_name is required.")
-
-            students.append({
-                'student_id': student_id,
-                'last_name': last_name,
-                'first_name': first_name,
-            })
-            print(f"  Added: {student_id} - {last_name}, {first_name}")
-            print()
-
-            add_another = input("Add another student? (y/n): ").strip().lower()
-            if add_another not in ['y', 'yes']:
-                break
-            print()
-
-    except KeyboardInterrupt:
-        print("\nCancelled: User interrupted.")
-        return 1
-
-    print()
-    print(f"Writing {len(students)} students to: {output_path}")
-    result = write_roster_with_class_metadata(
-        workspace_root=workspace_root,
-        class_id=class_id,
-        period=period,
-        students=students,
-        school_year=school_year,
-        overwrite=True,
-    )
-    if result is None:
-        print("Error: Failed to write roster and class metadata.")
-        return 1
-    print(f"Class metadata: {result['metadata_path']}")
-
-    print("Validating roster...")
-    roster = load_roster(output_path)
-    if roster is None:
-        print("Error: Roster validation failed after save.")
-        return 1
-
-    print(f"Success! Roster created with {len(roster['students'])} students.")
-    return _offer_sheet_regeneration_after_save(class_id)
+    print(NATIVE_ROSTER_REFUSAL)
+    return 1
 
 
 def launch_roster_menu():
@@ -664,9 +539,9 @@ def launch_roster_menu():
         while True:
             clear_screen()
             print_menu_header("Roster Management")
-            print("1. Create a class roster")
+            print("1. Create a class roster (use PDS Core)")
             print("2. View a class roster")
-            print("3. Edit class roster")
+            print("3. Edit class roster (use PDS Core; saving disabled)")
             print("4. Validate a roster file")
             print("U. Update generated answer sheets")
             print_scoreform_navigation_options()
@@ -692,7 +567,7 @@ def launch_roster_menu():
 
             elif choice == "3":
                 clear_screen()
-                prompt_edit_class_roster()
+                print(NATIVE_ROSTER_REFUSAL)
                 print()
                 pause_for_user()
 

@@ -2,9 +2,10 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
+import pytest
+from fixture_core_roster import seed_roster_csv
 from pds_core.class_metadata import (
     create_class_metadata,
-    load_class_metadata_for_class,
     write_class_metadata_for_class,
 )
 from pds_core.classes import ClassFolder
@@ -67,13 +68,13 @@ def test_suggest_assignment_id_examples():
 def test_discover_class_rosters_finds_valid_rosters_deterministically(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     (tmp_path / "classes" / "z_class").mkdir(parents=True)
-    workflows.write_roster_csv(
+    seed_roster_csv(
         str(tmp_path / "classes" / "z_class" / "roster.csv"),
         "z_class",
         "1",
         [{"student_id": "1001", "last_name": "Doe", "first_name": "Jane"}],
     )
-    workflows.write_roster_csv(
+    seed_roster_csv(
         str(tmp_path / "classes" / "a_class" / "roster.csv"),
         "a_class",
         "2",
@@ -90,7 +91,7 @@ def test_discover_class_rosters_finds_valid_rosters_deterministically(tmp_path, 
 
 def test_discover_class_rosters_includes_optional_class_metadata(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    workflows.write_roster_csv(
+    seed_roster_csv(
         str(tmp_path / "classes" / "english9_p2" / "roster.csv"),
         "english9_p2",
         "2",
@@ -119,7 +120,7 @@ def test_discover_class_rosters_reports_invalid_metadata_without_hiding_roster(
     monkeypatch,
 ):
     monkeypatch.chdir(tmp_path)
-    workflows.write_roster_csv(
+    seed_roster_csv(
         str(tmp_path / "classes" / "english9_p2" / "roster.csv"),
         "english9_p2",
         "2",
@@ -244,7 +245,7 @@ def test_discover_class_rosters_missing_workspace_classes_returns_empty(tmp_path
 
 def test_discover_class_rosters_ignores_mismatched_folder_and_roster_class_id(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    workflows.write_roster_csv(
+    seed_roster_csv(
         str(tmp_path / "classes" / "folder_id" / "roster.csv"),
         "roster_id",
         "1",
@@ -381,13 +382,13 @@ def test_prompt_view_roster_handles_no_available_rosters(tmp_path, monkeypatch, 
 
 def test_prompt_view_roster_displays_selected_class_roster(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
-    workflows.write_roster_csv(
+    seed_roster_csv(
         str(tmp_path / "classes" / "english_9_period_2" / "roster.csv"),
         "english_9_period_2",
         "2",
         [{"student_id": "1001", "last_name": "Doe", "first_name": "Jane"}],
     )
-    workflows.write_roster_csv(
+    seed_roster_csv(
         str(tmp_path / "classes" / "english_12_p5" / "roster.csv"),
         "english_12_p5",
         "5",
@@ -420,7 +421,7 @@ def test_prompt_view_roster_displays_selected_class_roster(tmp_path, monkeypatch
 
 def test_prompt_view_roster_rejects_invalid_selection(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
-    workflows.write_roster_csv(
+    seed_roster_csv(
         str(tmp_path / "classes" / "english_9_period_2" / "roster.csv"),
         "english_9_period_2",
         "2",
@@ -452,7 +453,7 @@ def test_write_roster_csv_rejects_unsafe_student_id(tmp_path):
 
 
 def test_write_roster_csv_uses_core_roster_writer(tmp_path, monkeypatch):
-    output_path = tmp_path / "classes" / "english9_p2" / "roster.csv"
+    output_path = tmp_path / "exports" / "english9_p2" / "roster.csv"
     students = [
         {"student_id": "0012", "last_name": "Doe", "first_name": "Jane"},
         {"student_id": "1002", "last_name": "Smith", "first_name": "Marcus"},
@@ -516,7 +517,7 @@ def test_write_roster_csv_writes_minimal_scoreform_roster_csv(tmp_path):
 
 
 def test_write_roster_csv_creates_parent_directory(tmp_path):
-    output_path = tmp_path / "classes" / "english9_p2" / "roster.csv"
+    output_path = tmp_path / "exports" / "english9_p2" / "roster.csv"
 
     assert workflows.write_roster_csv(
         str(output_path),
@@ -610,64 +611,19 @@ def test_prompt_create_roster_rejects_unsafe_student_id(tmp_path, monkeypatch):
     assert not (tmp_path / "classes" / "english_9_period_2" / "roster.csv").exists()
 
 
-def test_prompt_create_roster_writes_class_centered_roster(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    responses = iter([
-        "English 9 Period 2",
-        "",
-        "2026-2027",
-        "2",
-        "1001",
-        "Doe",
-        "Jane",
-        "n",
-    ])
-    monkeypatch.setattr("builtins.input", lambda _prompt: next(responses))
-
-    assert workflows.prompt_create_roster() == 0
-
-    output_path = tmp_path / "classes" / "english_9_period_2" / "roster.csv"
-    metadata_path = tmp_path / "classes" / "english_9_period_2" / "class.json"
-    assert output_path.exists()
-    assert metadata_path.exists()
-    assert output_path.read_text(encoding="utf-8").splitlines() == [
-        "class_id,student_id,last_name,first_name,period",
-        "english_9_period_2,1001,Doe,Jane,2",
-    ]
-    metadata = load_class_metadata_for_class(tmp_path, "english_9_period_2")
-    assert metadata.school_year == "2026-2027"
-
-    loaded = roster.load_roster(str(output_path))
-    assert loaded is not None
-    assert loaded["class_id"] == "english_9_period_2"
-    assert len(loaded["students"]) == 1
+def test_prompt_create_roster_refuses_before_any_prompt(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr("builtins.input", lambda _: pytest.fail("unexpected data prompt"))
+    assert workflows.prompt_create_roster() == 1
+    assert "roster saves are disabled" in capsys.readouterr().out
+    assert not (tmp_path / "classes").exists()
 
 
-def test_prompt_create_roster_accepts_active_school_year(tmp_path, monkeypatch, capsys):
-    monkeypatch.chdir(tmp_path)
-    open_school_year(
-        tmp_path,
-        "2026-2027",
-        opened_at=datetime.now(timezone.utc),
-    )
-    responses = iter([
-        "English 9 Period 2",
-        "",
-        "",
-        "2",
-        "1001",
-        "Doe",
-        "Jane",
-        "n",
-    ])
-    monkeypatch.setattr("builtins.input", lambda _prompt: next(responses))
-
-    assert workflows.prompt_create_roster() == 0
-
-    metadata = load_class_metadata_for_class(tmp_path, "english_9_period_2")
-    assert metadata.school_year == "2026-2027"
-    output = capsys.readouterr().out
-    assert "Active school year: 2026-2027" in output
+def test_prompt_create_roster_refuses_even_with_active_school_year(tmp_path, monkeypatch, capsys):
+    open_school_year(tmp_path, "2026-2027", opened_at=datetime.now(timezone.utc))
+    before = {p.relative_to(tmp_path): p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
+    assert workflows.prompt_create_roster() == 1
+    assert "roster saves are disabled" in capsys.readouterr().out
+    assert {p.relative_to(tmp_path): p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()} == before
 
 
 def test_prompt_create_roster_rejects_invalid_school_year(tmp_path, monkeypatch):
@@ -684,35 +640,17 @@ def test_prompt_create_roster_rejects_invalid_school_year(tmp_path, monkeypatch)
     assert not (tmp_path / "classes" / "english_9_period_2" / "class.json").exists()
 
 
-def test_roster_menu_create_class_roster_flow(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    responses = iter([
-        "1",
-        "English 12 P5",
-        "",
-        "2026-2027",
-        "5",
-        "1002",
-        "Smith",
-        "Marcus",
-        "n",
-        "",
-        "5",
-    ])
+def test_roster_menu_create_class_roster_refuses_and_returns(tmp_path, monkeypatch, capsys):
+    responses = iter(["1", "", "5"])
     monkeypatch.setattr("builtins.input", lambda _prompt: next(responses))
-
     assert workflows.launch_roster_menu() == 0
-
-    output_path = tmp_path / "classes" / "english_12_p5" / "roster.csv"
-    loaded = roster.load_roster(str(output_path))
-    assert loaded is not None
-    assert loaded["class_id"] == "english_12_p5"
-    assert loaded["students"][0]["student_id"] == "1002"
+    assert "roster saves are disabled" in capsys.readouterr().out
+    assert not (tmp_path / "classes").exists()
 
 
 def test_roster_menu_view_class_roster_flow(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
-    workflows.write_roster_csv(
+    seed_roster_csv(
         str(tmp_path / "classes" / "english_9_period_2" / "roster.csv"),
         "english_9_period_2",
         "2",
@@ -725,7 +663,7 @@ def test_roster_menu_view_class_roster_flow(tmp_path, monkeypatch, capsys):
 
     output = capsys.readouterr().out
     assert "2. View a class roster" in output
-    assert "3. Edit class roster" in output
+    assert "3. Edit class roster (use PDS Core; saving disabled)" in output
     assert "4. Validate a roster file" in output
     assert "Class: english_9_period_2" in output
     assert "Students: 1" in output
@@ -734,7 +672,7 @@ def test_roster_menu_view_class_roster_flow(tmp_path, monkeypatch, capsys):
 
 def test_roster_menu_clears_for_submenu_and_pauses_after_view(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    workflows.write_roster_csv(
+    seed_roster_csv(
         str(tmp_path / "classes" / "english_9_period_2" / "roster.csv"),
         "english_9_period_2",
         "2",

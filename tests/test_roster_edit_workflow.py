@@ -66,7 +66,7 @@ def test_edit_roster_reports_invalid_load_cleanly(tmp_path, monkeypatch, capsys)
     assert "Traceback" not in output
 
 
-def test_add_student_is_staged_until_save_and_preserves_optional_columns(
+def test_add_student_save_refuses_injected_writer_and_preserves_optional_columns(
     tmp_path,
     monkeypatch,
 ):
@@ -93,14 +93,16 @@ def test_add_student_is_staged_until_save_and_preserves_optional_columns(
     )
     before_save = roster_path.read_text(encoding="utf-8")
     calls = []
-    real_write = workflows.write_class_roster
+
 
     def spy_write(workspace_root, staged_roster, *, overwrite=False):
         assert roster_path.read_text(encoding="utf-8") == before_save
         calls.append((Path(workspace_root), staged_roster.class_id, overwrite))
-        return real_write(workspace_root, staged_roster, overwrite=overwrite)
+        raise AssertionError("native writer must not be called")
 
-    monkeypatch.setattr(workflows, "write_class_roster", spy_write)
+    monkeypatch.setattr(workflows, "write_class_roster", spy_write, raising=False)
+    from scoreform import roster_workflows
+    monkeypatch.setattr(roster_workflows, "write_class_roster", spy_write, raising=False)
     responses = iter([
         "1",
         "1",
@@ -114,12 +116,13 @@ def test_add_student_is_staged_until_save_and_preserves_optional_columns(
     ])
     monkeypatch.setattr("builtins.input", lambda _prompt: next(responses))
 
-    assert workflows.prompt_edit_class_roster() == 0
+    assert workflows.prompt_edit_class_roster() == 1
 
     students = _load_students(roster_path)
-    assert [student["student_id"] for student in students] == ["1001", "1002"]
-    assert students[1]["preferred_name"] == "Marc"
-    assert calls == [(tmp_path, "english_9_period_2", True)]
+    assert [student["student_id"] for student in students] == ["1001"]
+    assert students[0]["preferred_name"] == "Janie"
+    assert roster_path.read_text(encoding="utf-8") == before_save
+    assert calls == []
 
 
 def test_duplicate_student_add_is_rejected_without_saving(
@@ -178,12 +181,12 @@ def test_edit_student_preserves_entered_blanks_and_cannot_change_student_id(
     responses = iter(["1", "2", "1", "", "Alicia", "", "", "5", "SAVE"])
     monkeypatch.setattr("builtins.input", lambda _prompt: next(responses))
 
-    assert workflows.prompt_edit_class_roster() == 0
+    assert workflows.prompt_edit_class_roster() == 1
 
     [student] = _load_students(roster_path)
     assert student["student_id"] == "1001"
     assert student["last_name"] == "Doe"
-    assert student["first_name"] == "Alicia"
+    assert student["first_name"] == "Jane"
     assert student["period"] == "2"
     assert student["preferred_name"] == "Janie"
 
@@ -269,10 +272,10 @@ def test_remove_student_save_does_not_touch_generated_or_historical_files(
     responses = iter(["1", "3", "1002", "REMOVE", "5", "SAVE"])
     monkeypatch.setattr("builtins.input", lambda _prompt: next(responses))
 
-    assert workflows.prompt_edit_class_roster() == 0
+    assert workflows.prompt_edit_class_roster() == 1
 
     students = _load_students(roster_path)
-    assert [student["student_id"] for student in students] == ["1001"]
+    assert [student["student_id"] for student in students] == ["1001", "1002"]
     assert packet.read_text(encoding="utf-8") == "pdf"
     assert results.read_text(encoding="utf-8") == "results"
     assert assignment_json.read_text(encoding="utf-8") == '{"assignment_id":"unit_1"}'
@@ -313,11 +316,11 @@ def test_edit_roster_preserves_class_metadata(tmp_path, monkeypatch):
     ])
     monkeypatch.setattr("builtins.input", lambda _prompt: next(responses))
 
-    assert workflows.prompt_edit_class_roster() == 0
+    assert workflows.prompt_edit_class_roster() == 1
 
     assert metadata_path.read_text(encoding="utf-8") == before_metadata
     students = _load_students(roster_path)
-    assert [student["student_id"] for student in students] == ["1001", "1002"]
+    assert [student["student_id"] for student in students] == ["1001"]
 
 
 def test_discard_confirmation_exits_without_writing(tmp_path, monkeypatch):
@@ -360,7 +363,7 @@ def test_failed_save_does_not_claim_success(tmp_path, monkeypatch, capsys):
     def fail_write(_workspace_root, _staged_roster, *, overwrite=False):
         raise RosterReadError(roster_path, "simulated failure")
 
-    monkeypatch.setattr(workflows, "write_class_roster", fail_write)
+    monkeypatch.setattr(workflows, "write_class_roster", fail_write, raising=False)
     responses = iter([
         "1",
         "1",
@@ -375,9 +378,9 @@ def test_failed_save_does_not_claim_success(tmp_path, monkeypatch, capsys):
     ])
     monkeypatch.setattr("builtins.input", lambda _prompt: next(responses))
 
-    assert workflows.prompt_edit_class_roster() == 0
+    assert workflows.prompt_edit_class_roster() == 1
 
     assert roster_path.read_text(encoding="utf-8") == before
     output = capsys.readouterr().out
-    assert "Could not save roster" in output
+    assert "roster saves are disabled" in output
     assert "Saved roster:" not in output

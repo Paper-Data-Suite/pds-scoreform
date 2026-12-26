@@ -212,6 +212,12 @@ against current canonical workspace records. ScoreForm stores no roster, student
 response, score, result, scan, or publication payload merely to provide this
 continuity. Direct CLI commands never consume interactive assignment context.
 
+**Development candidate note (Issues #231/#232):** Shared Core class/roster
+administration is required before assignment setup or answer-sheet generation.
+Native ScoreForm roster writes are disabled while the corrected Core classroom
+composition is qualified. Existing rosters, records, and scoring contracts are
+not migrated or rewritten. See [synthetic and teacher workflow qualification](docs/issue232_safety_and_synthetic.md).
+
 Important direct commands include:
 
 ```text

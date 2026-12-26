@@ -6,6 +6,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from fixture_core_roster import seed_core_roster
 from pds_core.pds2 import serialize_pds2_payload
 from pds_core.scan_failure_metadata import (
     RoutingFailureMetadata,
@@ -60,6 +61,7 @@ def _two_page_workspace(root: Path):
         "class_id": "class1", "student_id": "student1", "last_name": "Synthetic",
         "first_name": "Student", "period": "4",
     }
+    seed_core_roster(root, {'class_id': 'class1', 'students': [student]})
     setup = setup_assignment_folder(
         {"class_id": "class1", "students": [student]}, assignment, workspace_root=root
     )

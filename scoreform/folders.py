@@ -1,12 +1,14 @@
 import json
 import os
+import stat
 
-from pds_core.classes import load_class_roster, write_class_roster
+from pds_core.classes import load_class_roster
 from pds_core.rosters import RosterError, create_roster
 from pds_core.scan_routes import scans_inbox_dir
 
 from scoreform import workspace
 from scoreform.assignment import load_assignment, validate_assignment_data
+from scoreform.class_pair_recovery import JOURNAL_NAME
 from scoreform.config import LOCAL_OUTPUTS_DIR
 from scoreform.work_paths import (
     initialize_managed_work_layout,
@@ -131,25 +133,51 @@ def setup_assignment_folder(
         print(f"Error: Invalid managed assignment identity or input data: {error}")
         return None
 
-    existing_roster = None
-    if paths.roster_path.exists() or paths.roster_path.is_symlink():
-        if paths.roster_path.is_symlink() or not paths.roster_path.is_file():
-            print(f"Error: Shared class roster path is not a file: {paths.roster_path}")
-            return None
+    try:
+        for item in (paths.roster_path.parent, paths.roster_path.parent.parent):
+            try:
+                status = item.lstat()
+            except FileNotFoundError:
+                continue
+            if not stat.S_ISDIR(status.st_mode) or (
+                getattr(status, "st_file_attributes", 0)
+                & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
+            ):
+                raise ValueError("Managed class ancestry is redirected or invalid.")
         try:
-            existing_roster = load_class_roster(root, class_id)
-        except RosterError as error:
-            print(f"Error: Existing shared class roster is invalid: {error}")
-            return None
-        if _roster_semantic_value(existing_roster) != _roster_semantic_value(
-            incoming_roster
-        ):
-            print(
-                f"Error: The shared roster for class '{class_id}' differs from the "
-                "incoming roster. Use the roster-management workflow to review or "
-                f"replace it: {paths.roster_path}"
-            )
-            return None
+            (paths.roster_path.parent / JOURNAL_NAME).lstat()
+        except FileNotFoundError:
+            pass
+        else:
+            raise ValueError("Pending ScoreForm class-pair recovery; inspect Core first.")
+    except (OSError, ValueError) as error:
+        print(f"Error: {error}")
+        return None
+
+    try:
+        status = paths.roster_path.lstat()
+        if not stat.S_ISREG(status.st_mode) or (
+            getattr(status, "st_file_attributes", 0)
+            & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
+        ) or status.st_nlink != 1:
+            raise ValueError("Shared class roster must be an ordinary file.")
+        raw_roster = paths.roster_path.read_bytes()
+        existing_roster = load_class_roster(root, class_id)
+    except FileNotFoundError:
+        print(
+            "Error: Managed class roster is missing. Create or recover it in "
+            "PDS Core Workspace & Classroom Management before generating sheets."
+        )
+        return None
+    except (OSError, RosterError, ValueError) as error:
+        print(f"Error: Existing shared class roster is invalid: {error}")
+        return None
+    if _roster_semantic_value(existing_roster) != _roster_semantic_value(incoming_roster):
+        print(
+            f"Error: The shared roster for class '{class_id}' differs from the "
+            "incoming roster. Use PDS Core classroom management to review it."
+        )
+        return None
 
     existing_assignment = None
     if paths.assignment_path.exists() or paths.assignment_path.is_symlink():
@@ -181,9 +209,10 @@ def setup_assignment_folder(
             return None
 
     try:
+        if paths.roster_path.read_bytes() != raw_roster:
+            print("Error: Shared roster changed during setup; review again.")
+            return None
         initialize_managed_work_layout(paths)
-        if existing_roster is None:
-            write_class_roster(root, incoming_roster, overwrite=False)
         if existing_assignment is None:
             with paths.assignment_path.open("x", encoding="utf-8") as output_file:
                 json.dump(

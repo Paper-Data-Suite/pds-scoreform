@@ -460,6 +460,16 @@ def launch_assignment_menu(
         AssignmentContextSession() if context_session is None else context_session
     )
 
+    import sys
+
+    from pds_core.menu_navigation import QuitPDS, ReturnToMainMenu
+
+    from scoreform.teacher_handoff import (
+        interactive_teacher_session,
+        visit_teacher_menu,
+    )
+
+    notice = None
     try:
         while True:
             choice = _menu_choice(
@@ -474,9 +484,23 @@ def launch_assignment_menu(
                     "7. Advanced Tools",
                 ),
                 clear_screen_fn=clear,
-                intro=format_active_context_lines(session),
-                extra_options=("C. Assignment Context",),
+                intro=format_active_context_lines(session) + ((notice,) if notice else ()),
+                extra_options=("C. Assignment Context",) + (
+                    (":notes. Notes & Tasks",) if interactive_teacher_session() else ()
+                ),
             )
+            notice = None
+            if interactive_teacher_session() and choice.casefold() == ":notes":
+                visit = visit_teacher_menu(
+                    session, notes=True, interactive=True, choice=choice,
+                    read_line=sys.stdin.readline, output=sys.stdout, error_output=sys.stderr,
+                )
+                if visit.quit_requested:
+                    raise QuitPDS
+                if visit.main_menu_requested:
+                    raise ReturnToMainMenu
+                notice = visit.message
+                continue
             navigation = parse_scoreform_navigation(choice)
             if navigation is NavigationChoice.BACK:
                 return 0

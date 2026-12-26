@@ -7,6 +7,7 @@ import hashlib
 import cv2
 import numpy as np
 import pytest
+from fixture_core_roster import seed_core_roster
 from pds_core.scan_failure_metadata import (
     RoutingFailureMetadata,
     write_routing_failure_metadata,
@@ -55,6 +56,7 @@ def _workspace(tmp_path):
         "period": "4",
     }
     roster = {"class_id": "class1", "students": [student]}
+    seed_core_roster(tmp_path, roster)
     setup = setup_assignment_folder(roster, assignment, workspace_root=tmp_path)
     assert setup is not None
     work = setup["paths"].work_ref

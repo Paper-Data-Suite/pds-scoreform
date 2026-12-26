@@ -2,6 +2,8 @@
 
 from pathlib import Path
 
+from fixture_core_roster import seed_core_roster
+
 from scoreform.folders import setup_assignment_folder
 from scoreform.scan_filing import file_original_scan_after_success
 from scoreform.work_paths import scoreform_work_paths
@@ -27,6 +29,7 @@ def _workspace(tmp_path):
         "choices": ["A", "B", "C", "D"], "answer_key": {"1": "A"},
         "standards": {"1": []},
     }
+    seed_core_roster(tmp_path, roster)
     assert setup_assignment_folder(roster, assignment, workspace_root=tmp_path)
     return [{"class_id": "class1", "assignment_id": "quiz"}]
 

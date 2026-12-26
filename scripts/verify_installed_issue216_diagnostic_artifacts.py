@@ -144,6 +144,10 @@ def _student() -> dict[str, str]:
 
 
 def _registered_work(workspace: Path):
+    from pds_core.classes import write_class_roster
+    from pds_core.rosters import create_roster
+    fixture_roster = {'class_id': CLASS_ID, 'students': [_student()]}
+    write_class_roster(workspace, create_roster(fixture_roster["class_id"], fixture_roster["students"]))
     setup = setup_assignment_folder(
         {"class_id": CLASS_ID, "students": [_student()]},
         _assignment(),

@@ -2,6 +2,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from fixture_core_roster import seed_core_roster
 
 import scoreform.answer_sheet_generation as generation
 import scoreform.answer_sheet_routes as routes_module
@@ -49,6 +50,7 @@ def _managed(tmp_path, *, students=None):
     selected = students or [_student()]
     assignment = _assignment()
     roster = {"class_id": "class1", "students": selected}
+    seed_core_roster(tmp_path, roster)
     setup = setup_assignment_folder(roster, assignment, workspace_root=tmp_path)
     assert setup is not None
     return setup["paths"], assignment, roster
@@ -406,7 +408,7 @@ def test_run_generate_reports_installed_partial_counts_and_nonzero(
     monkeypatch.setattr(generate_workflows, "load_assignment", lambda _path: assignment)
     monkeypatch.setattr(generate_workflows, "load_roster", lambda _path: roster)
     monkeypatch.setattr(
-        generate_workflows, "setup_assignment_folder", lambda *_args: setup_paths
+        generate_workflows, "setup_assignment_folder", lambda *_args, **_kwargs: setup_paths
     )
     monkeypatch.setattr(
         generate_workflows, "generate_managed_answer_sheets", lambda *_args, **_kwargs: aggregate

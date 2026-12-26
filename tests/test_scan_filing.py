@@ -1,6 +1,7 @@
 """Assignment-local scan copies use ScoreForm managed work."""
 
 import pytest
+from fixture_core_roster import seed_core_roster
 
 import scoreform.scan_filing as scan_filing
 from scoreform.folders import setup_assignment_folder
@@ -28,6 +29,7 @@ def test_resolution_copy_targets_canonical_assignment_scans(tmp_path) -> None:
         "answer_key": {"1": "A"},
         "standards": {"1": []},
     }
+    seed_core_roster(tmp_path, roster)
     assert (
         setup_assignment_folder(roster, assignment, workspace_root=tmp_path) is not None
     )
@@ -82,6 +84,7 @@ def test_resolution_copy_removes_destination_on_digest_mismatch(
         "answer_key": {"1": "A"},
         "standards": {"1": []},
     }
+    seed_core_roster(tmp_path, roster)
     assert setup_assignment_folder(roster, assignment, workspace_root=tmp_path)
     source = tmp_path / "retained" / "scan.pdf"
     source.parent.mkdir()
@@ -271,4 +274,5 @@ def _setup_review_assignment(root) -> None:
         "answer_key": {"1": "A"},
         "standards": {"1": []},
     }
+    seed_core_roster(root, roster)
     assert setup_assignment_folder(roster, assignment, workspace_root=root)

@@ -270,6 +270,17 @@ def inspect_class_pair_recovery(
     intent = read_intent(root, class_id)
     if intent is None:
         return "none"
+    try:
+        # Presence (including invalid/dangling entries) is enough to refuse.
+        # This guard never grants a new writer; recovery is an explicit,
+        # exclusive maintenance operation for historical ScoreForm journals.
+        (class_roster_path(root, class_id).parent / "enrollment_history").lstat()
+    except FileNotFoundError:
+        pass
+    except OSError as error:
+        raise ClassPairRecoveryError("Cannot verify absence of enrollment history.") from error
+    else:
+        return "conflict"
     roster_state, metadata_state = _status(root, intent)
     if roster_state == "before" and metadata_state == "before":
         return "unchanged"
