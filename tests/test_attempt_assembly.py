@@ -8,6 +8,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 import pytest
+from fixture_core_roster import seed_core_roster
 from pds_core.module_dispatch import RouteDispatchRequest, RouteDispatchSuccess
 from pds_core.module_profiles import ModuleProfile
 from pds_core.routing_models import (
@@ -72,6 +73,7 @@ def _batch(
         "first_name": "Student", "period": "2",
     }
     roster = {"class_id": "class1", "students": [student]}
+    seed_core_roster(tmp_path, roster)
     assert setup_assignment_folder(roster, assignment, workspace_root=tmp_path)
     records = build_answer_sheet_record_set(
         "class1", assignment, student,

@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from types import SimpleNamespace
 
 import pytest
+from fixture_core_roster import seed_core_roster
 from pds_core.routing_models import ModuleWorkRef, RouteLocator
 from pds_core.scan_failure_metadata import (
     RoutingFailureMetadata,
@@ -405,6 +406,7 @@ def _managed_assignment(root):
         "answer_key": {"1": "A", "2": "B"},
         "standards": {"1": [], "2": []},
     }
+    seed_core_roster(root, roster)
     assert setup_assignment_folder(roster, assignment, workspace_root=root)
 
 
@@ -435,6 +437,7 @@ def _managed_review_targets(root):
             "answer_key": {"1": "A", "2": "B"},
             "standards": {"1": [], "2": []},
         }
+        seed_core_roster(root, roster)
         assert setup_assignment_folder(roster, assignment, workspace_root=root)
 
 

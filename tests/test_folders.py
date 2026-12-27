@@ -1,6 +1,8 @@
 import json
 from pathlib import Path
 
+from fixture_core_roster import seed_core_roster
+
 from scoreform import folders
 
 
@@ -87,6 +89,7 @@ def test_setup_assignment_folder_preserves_core_route_layout(tmp_path, monkeypat
         "answer_key": {"1": "A"},
         "standards": {"1": []},
     }
+    seed_core_roster(tmp_path, roster)
     created = folders.setup_assignment_folder(
         roster,
         assignment,

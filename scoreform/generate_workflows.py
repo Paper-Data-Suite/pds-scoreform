@@ -654,13 +654,14 @@ def _run_generate_operation(args) -> GenerateCommandResult:
     clean_artifacts = 0
     partial_artifacts = 0
     managed_outputs = []
+    root = workspace.get_scoreform_workspace_root()
     for roster_path in roster_files:
         roster = load_roster(roster_path)
         if roster is None:
             print(f"Error: Failed to load/validate roster: {roster_path}")
             return GenerateCommandResult(1)
 
-        setup_paths = setup_assignment_folder(roster, assignment)
+        setup_paths = setup_assignment_folder(roster, assignment, workspace_root=root)
         if setup_paths is None:
             print(f"Error: Failed to setup assignment folder for roster: {roster_path}")
             return GenerateCommandResult(1)
@@ -680,7 +681,7 @@ def _run_generate_operation(args) -> GenerateCommandResult:
 
         try:
             generation_result = generate_managed_answer_sheets(
-                workspace.get_scoreform_workspace_root(),
+                root,
                 paths.work_ref,
                 managed_assignment,
                 managed_roster,

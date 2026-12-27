@@ -27,7 +27,7 @@ function Invoke-Step {
     Write-Host "PASSED: $Name" -ForegroundColor Green
 }
 
-Write-Host "=== ScoreForm v0.13.0 Release Readiness ===" -ForegroundColor Cyan
+Write-Host "=== ScoreForm v0.14.0 Release Readiness ===" -ForegroundColor Cyan
 Write-Host "Using Python: $Python" -ForegroundColor DarkGray
 
 Invoke-Step "Require Python 3.11+" {
@@ -36,7 +36,7 @@ Invoke-Step "Require Python 3.11+" {
 $BootstrapCoreWheelRoot = $null
 $BootstrapCoreWheelWasSet = Test-Path Env:PDS_CORE_WHEEL
 $BootstrapSavedCoreWheel = $env:PDS_CORE_WHEEL
-$BootstrapExpectedCoreWheelHash = "9ace75f17b23b7f0ed6a709d531af5120db43d0325b4148d26f2d6ba1d4b3c18"
+$BootstrapExpectedCoreWheelHash = "1a0dd68593106c74a7dcb159cc642d424199f52708ea04385df129a430d3a9f4"
 
 try {
     if (-not $BootstrapCoreWheelWasSet) {
@@ -46,19 +46,19 @@ try {
         New-Item -ItemType Directory -Path $BootstrapCoreWheelRoot | Out-Null
         $BootstrapCoreWheelPath = Join-Path `
             $BootstrapCoreWheelRoot `
-            "pds_core-0.6.5-py3-none-any.whl"
+            "pds_core-0.6.9-py3-none-any.whl"
         $BootstrapCoreWheelUrl = (
             "https://github.com/Paper-Data-Suite/pds-core/releases/download/" +
-            "v0.6.5/pds_core-0.6.5-py3-none-any.whl"
+            "v0.6.9/pds_core-0.6.9-py3-none-any.whl"
         )
 
         Write-Host ""
-        Write-Host "Running: Download released pds-core 0.6.5 wheel for bootstrap" -ForegroundColor Yellow
+        Write-Host "Running: Download released pds-core 0.6.9 wheel for bootstrap" -ForegroundColor Yellow
         Invoke-WebRequest `
             -Uri $BootstrapCoreWheelUrl `
             -OutFile $BootstrapCoreWheelPath `
             -ErrorAction Stop
-        Write-Host "PASSED: Download released pds-core 0.6.5 wheel for bootstrap" -ForegroundColor Green
+        Write-Host "PASSED: Download released pds-core 0.6.9 wheel for bootstrap" -ForegroundColor Green
 
         $env:PDS_CORE_WHEEL = $BootstrapCoreWheelPath
     }
@@ -73,7 +73,7 @@ try {
                 -PathType Leaf
         )
     ) {
-        throw "PDS_CORE_WHEEL must name the released pds-core 0.6.5 wheel."
+        throw "PDS_CORE_WHEEL must name the released pds-core 0.6.9 wheel."
     }
 
     $BootstrapActualCoreWheelHash = (
@@ -86,15 +86,15 @@ try {
         $BootstrapExpectedCoreWheelHash
     ) {
         throw (
-            "Released Core 0.6.5 wheel SHA-256 mismatch: " +
+            "Released Core 0.6.9 wheel SHA-256 mismatch: " +
             $BootstrapActualCoreWheelHash
         )
     }
 
-    Invoke-Step "Validate released pds-core 0.6.5 bootstrap wheel" {
+    Invoke-Step "Validate released pds-core 0.6.9 bootstrap wheel" {
         & $Python scripts\verify_core_wheel.py $BootstrapResolvedCoreWheel
     }
-    Invoke-Step "Install authenticated released pds-core 0.6.5 into release environment" {
+    Invoke-Step "Install authenticated released pds-core 0.6.9 into release environment" {
         & $Python -m pip install --quiet $BootstrapResolvedCoreWheel
     }
 
@@ -110,7 +110,7 @@ Invoke-Step "Compile ScoreForm" {
 Invoke-Step "Validate tracked release text encoding" {
     & $Python scripts\verify_text_encoding.py
 }
-Invoke-Step "Audit v0.13.0 release compatibility boundary" {
+Invoke-Step "Audit v0.14.0 release compatibility boundary" {
     & $Python scripts\verify_release_compatibility.py
 }
 Invoke-Step "Import ScoreForm, PDS contracts, profiles, CLI, and Core" {
@@ -699,24 +699,24 @@ Invoke-Step "Check release artifacts with twine" {
     & $Python -m twine check .\dist\*
 }
 Invoke-Step "Validate release artifact names, metadata, and contents" {
-    & $Python scripts\verify_release_artifacts.py --version 0.13.0 --dist .\dist
+    & $Python scripts\verify_release_artifacts.py --version 0.14.0 --dist .\dist
 }
 $CoreWheelRoot = $null
 $CoreWheelWasSet = Test-Path Env:PDS_CORE_WHEEL
 $SavedCoreWheel = $env:PDS_CORE_WHEEL
-$ExpectedCoreWheelHash = "9ace75f17b23b7f0ed6a709d531af5120db43d0325b4148d26f2d6ba1d4b3c18"
+$ExpectedCoreWheelHash = "1a0dd68593106c74a7dcb159cc642d424199f52708ea04385df129a430d3a9f4"
 try {
     if (-not $CoreWheelWasSet) {
         $CoreWheelRoot = Join-Path ([System.IO.Path]::GetTempPath()) (
             "scoreform-core-wheel-" + [guid]::NewGuid().ToString("N")
         )
         New-Item -ItemType Directory -Path $CoreWheelRoot | Out-Null
-        $CoreWheelPath = Join-Path $CoreWheelRoot "pds_core-0.6.5-py3-none-any.whl"
+        $CoreWheelPath = Join-Path $CoreWheelRoot "pds_core-0.6.9-py3-none-any.whl"
         $CoreWheelUrl = (
             "https://github.com/Paper-Data-Suite/pds-core/releases/download/" +
-            "v0.6.5/pds_core-0.6.5-py3-none-any.whl"
+            "v0.6.9/pds_core-0.6.9-py3-none-any.whl"
         )
-        Invoke-Step "Download released pds-core 0.6.5 wheel" {
+        Invoke-Step "Download released pds-core 0.6.9 wheel" {
             Invoke-WebRequest -Uri $CoreWheelUrl -OutFile $CoreWheelPath -ErrorAction Stop
         }
         $env:PDS_CORE_WHEEL = $CoreWheelPath
@@ -724,21 +724,21 @@ try {
 
     $ResolvedCoreWheel = [System.IO.Path]::GetFullPath($env:PDS_CORE_WHEEL)
     if (-not (Test-Path -LiteralPath $ResolvedCoreWheel -PathType Leaf)) {
-        throw "PDS_CORE_WHEEL must name the released pds-core 0.6.5 wheel."
+        throw "PDS_CORE_WHEEL must name the released pds-core 0.6.9 wheel."
     }
     $ActualCoreWheelHash = (
         Get-FileHash -Algorithm SHA256 -LiteralPath $ResolvedCoreWheel
     ).Hash.ToLowerInvariant()
     if ($ActualCoreWheelHash -ne $ExpectedCoreWheelHash) {
-        throw "Released Core 0.6.5 wheel SHA-256 mismatch: $ActualCoreWheelHash"
+        throw "Released Core 0.6.9 wheel SHA-256 mismatch: $ActualCoreWheelHash"
     }
 
-    Invoke-Step "Validate exact released pds-core 0.6.5 reference wheel" {
+    Invoke-Step "Validate exact released pds-core 0.6.9 reference wheel" {
         & $Python scripts\verify_core_wheel.py $ResolvedCoreWheel
     }
     Invoke-Step "Validate clean wheel and source-distribution installations" {
         powershell -ExecutionPolicy Bypass -File .\scripts\validate_release_install.ps1 `
-            -Python $Python -Version 0.13.0 -ExpectedCoreVersion 0.6.5
+            -Python $Python -Version 0.14.0 -ExpectedCoreVersion 0.6.9
     }
 
     $CombinedAcceptanceRoot = Join-Path ([System.IO.Path]::GetTempPath()) (
@@ -750,7 +750,7 @@ try {
                 --repository $RepoRoot `
                 --work $CombinedAcceptanceRoot `
                 --core-wheel $ResolvedCoreWheel `
-                --expected-core-version 0.6.5
+                --expected-core-version 0.6.9
         }
     }
     finally {
@@ -786,7 +786,7 @@ try {
                 --repository $RepoRoot `
                 --work $ResultsAnalysisAcceptanceRoot `
                 --core-wheel $ResolvedCoreWheel `
-                --expected-core-version 0.6.5
+                --expected-core-version 0.6.9
         }
     }
     finally {
@@ -842,15 +842,15 @@ finally {
 }
 Invoke-Step "Verify exact CLI version output" {
     $VersionOutput = & $ScoreForm --version
-    if (($VersionOutput -join "`n") -ne "ScoreForm 0.13.0") { exit 1 }
+    if (($VersionOutput -join "`n") -ne "ScoreForm 0.14.0") { exit 1 }
 }
 Invoke-Step "Check Git whitespace" {
     git diff --check
 }
 Invoke-Step "Report release artifact SHA-256" {
     Get-FileHash -Algorithm SHA256 -LiteralPath @(
-        (Get-ChildItem -LiteralPath $DistDir -Filter "scoreform-0.13.0-*.whl" -File).FullName,
-        (Get-ChildItem -LiteralPath $DistDir -Filter "scoreform-0.13.0.tar.gz" -File).FullName
+        (Get-ChildItem -LiteralPath $DistDir -Filter "scoreform-0.14.0-*.whl" -File).FullName,
+        (Get-ChildItem -LiteralPath $DistDir -Filter "scoreform-0.14.0.tar.gz" -File).FullName
     ) | Format-Table -AutoSize
 }
 
@@ -897,4 +897,4 @@ finally {
 }
 
 Write-Host ""
-Write-Host "All ScoreForm v0.13.0 release-readiness checks passed." -ForegroundColor Green
+Write-Host "All ScoreForm v0.14.0 release-readiness checks passed." -ForegroundColor Green

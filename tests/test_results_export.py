@@ -3,6 +3,8 @@ from __future__ import annotations
 import csv
 from dataclasses import replace
 
+from fixture_core_roster import seed_core_roster
+
 from scoreform.folders import setup_assignment_folder
 from scoreform.page_scoring import ScoredAnswer
 from scoreform.results import (
@@ -67,6 +69,7 @@ def test_routed_results_require_existing_managed_work(tmp_path) -> None:
 def test_v2_scan_export_is_content_idempotent_and_new_bytes_append(tmp_path) -> None:
     roster = {"class_id": "class1", "students": [{"student_id": "1001", "last_name": "Doe", "first_name": "Jane", "period": "1"}]}
     assignment = {"assignment_id": "quiz", "title": "Quiz", "question_count": 1, "choices": ["A", "B", "C", "D"], "answer_key": {"1": "A"}, "standards": {"1": []}}
+    seed_core_roster(tmp_path, roster)
     assert setup_assignment_folder(roster, assignment, workspace_root=tmp_path)
     result = ScoreFormRoutedResult(
         result_origin="pds2_scan", class_id="class1", assignment_id="quiz",
@@ -114,6 +117,7 @@ def test_v2_scan_export_is_content_idempotent_and_new_bytes_append(tmp_path) -> 
 def test_v1_history_is_rejected_without_mutation(tmp_path) -> None:
     roster = {"class_id": "class1", "students": [{"student_id": "1001", "last_name": "Doe", "first_name": "Jane", "period": "1"}]}
     assignment = {"assignment_id": "quiz", "title": "Quiz", "question_count": 1, "choices": ["A", "B", "C", "D"], "answer_key": {"1": "A"}, "standards": {"1": []}}
+    seed_core_roster(tmp_path, roster)
     assert setup_assignment_folder(roster, assignment, workspace_root=tmp_path)
     output = tmp_path / "classes" / "class1" / "modules" / "scoreform" / "work" / "quiz" / "results.csv"
     output.write_text(

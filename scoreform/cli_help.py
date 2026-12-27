@@ -114,7 +114,7 @@ Commands:
   decode-qr             Retain a PDF/image and decode Core PDS2 locators.
   validate-assignment   Validate an assignment JSON file.
   validate-roster       Validate a roster CSV file.
-  setup-assignment      Create class and assignment folders.
+  setup-assignment      Create assignment folders for an existing Core roster.
   bulk-edit-assignment  Plan or atomically apply complete answer-key/alignment replacements.
   copy-assignment       Plan or explicitly create safe assignment copies across classes.
   preset                List, save, inspect, apply, or delete reusable setup presets.
@@ -213,7 +213,7 @@ def print_menu_help():
     print("  Exact registration, manifest, and publication workflows remain available.")
     print()
     print("Typical workflow:")
-    print("  1. Create or validate a roster CSV.")
+    print("  1. Create the class roster in PDS Core; validate any supplied roster CSV.")
     print("  2. Create, copy, or validate an assignment.")
     print("     Question-level standards use enumerated PDS Core standards profiles.")
     print("  3. Generate answer sheets.")

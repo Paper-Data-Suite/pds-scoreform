@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
+import legacy_class_pair_fixture as pair
 import pytest
 from pds_core.class_metadata import (
     create_class_metadata,
@@ -13,7 +14,7 @@ from pds_core.class_metadata import (
 from pds_core.classes import load_class_roster
 from pds_core.routes import class_metadata_path, class_roster_path
 
-from scoreform import class_pair_commit as pair
+from scoreform.class_pair_commit import ClassPairCommitError
 from scoreform.workflows import write_roster_with_class_metadata
 
 CLASS = "english12_p2"
@@ -71,7 +72,7 @@ def test_overwrite_false_rejects_existing_pair_before_any_mutation(tmp_path):
     roster = class_roster_path(tmp_path, CLASS)
     metadata = class_metadata_path(tmp_path, CLASS)
     baseline = roster.read_bytes(), metadata.read_bytes()
-    with pytest.raises(pair.ClassPairCommitError, match="overwrite"):
+    with pytest.raises(ClassPairCommitError, match="overwrite"):
         _commit(tmp_path, suffix="2", overwrite=False)
     assert (roster.read_bytes(), metadata.read_bytes()) == baseline
 
@@ -103,7 +104,7 @@ def test_metadata_failure_preserves_prior_roster(tmp_path, monkeypatch):
         raise OSError("synthetic metadata failure")
 
     monkeypatch.setattr(pair, "write_class_metadata_for_class", fail)
-    with pytest.raises(pair.ClassPairCommitError, match="roster unchanged") as caught:
+    with pytest.raises(ClassPairCommitError, match="roster unchanged") as caught:
         _commit(tmp_path, suffix="2", overwrite=True)
     assert not caught.value.partial
     assert (roster.read_bytes(), metadata.read_bytes()) == baseline
@@ -119,7 +120,7 @@ def test_roster_failure_compensates_existing_metadata_exactly(tmp_path, monkeypa
         raise OSError("synthetic roster failure")
 
     monkeypatch.setattr(pair, "write_class_roster", fail)
-    with pytest.raises(pair.ClassPairCommitError, match="restored") as caught:
+    with pytest.raises(ClassPairCommitError, match="restored") as caught:
         _commit(tmp_path, suffix="2", overwrite=True)
     assert not caught.value.partial
     assert (roster.read_bytes(), metadata.read_bytes()) == baseline
@@ -132,7 +133,7 @@ def test_roster_failure_removes_new_metadata_without_fabricating_roster(
         raise OSError("synthetic roster failure")
 
     monkeypatch.setattr(pair, "write_class_roster", fail)
-    with pytest.raises(pair.ClassPairCommitError, match="restored") as caught:
+    with pytest.raises(ClassPairCommitError, match="restored") as caught:
         _commit(tmp_path)
     assert not caught.value.partial
     assert not class_roster_path(tmp_path, CLASS).exists()
@@ -149,7 +150,7 @@ def test_postcommit_roster_exception_reports_partial_and_never_erases_it(
         raise OSError("simulated failure after roster commit")
 
     monkeypatch.setattr(pair, "write_class_roster", commit_then_raise)
-    with pytest.raises(pair.ClassPairCommitError, match="PARTIAL") as caught:
+    with pytest.raises(ClassPairCommitError, match="PARTIAL") as caught:
         _commit(tmp_path)
     assert caught.value.partial
     assert load_class_roster(tmp_path, CLASS).students[0].student_id == "student_1"
@@ -168,7 +169,7 @@ def test_metadata_postcommit_error_reports_partial_without_writing_roster(
         raise OSError("simulated failure after metadata commit")
 
     monkeypatch.setattr(pair, "write_class_metadata_for_class", commit_then_raise)
-    with pytest.raises(pair.ClassPairCommitError, match="may have been committed") as caught:
+    with pytest.raises(ClassPairCommitError, match="may have been committed") as caught:
         _commit(tmp_path)
     assert caught.value.partial
     assert not class_roster_path(tmp_path, CLASS).exists()
@@ -188,7 +189,7 @@ def test_postcommit_roster_error_during_update_retains_new_pair(
         raise OSError("simulated failure after roster update")
 
     monkeypatch.setattr(pair, "write_class_roster", commit_then_raise)
-    with pytest.raises(pair.ClassPairCommitError, match="PARTIAL") as caught:
+    with pytest.raises(ClassPairCommitError, match="PARTIAL") as caught:
         _commit(tmp_path, suffix="2", overwrite=True)
     assert caught.value.partial
     assert load_class_roster(tmp_path, CLASS).students[0].student_id == "student_2"
@@ -212,7 +213,7 @@ def test_failed_metadata_recovery_is_reported_as_partial(
 
     monkeypatch.setattr(pair, "write_class_roster", fail_roster)
     monkeypatch.setattr(pair, "_restore_if_unchanged", fail_recovery)
-    with pytest.raises(pair.ClassPairCommitError, match="PARTIAL") as caught:
+    with pytest.raises(ClassPairCommitError, match="PARTIAL") as caught:
         _commit(tmp_path, suffix="2", overwrite=True)
     assert caught.value.partial
     assert roster.read_bytes() == baseline
@@ -237,7 +238,7 @@ def test_metadata_intervening_change_is_never_overwritten_on_failure(
         raise OSError("roster failure")
 
     monkeypatch.setattr(pair, "write_class_roster", change_metadata_then_fail)
-    with pytest.raises(pair.ClassPairCommitError, match="PARTIAL") as caught:
+    with pytest.raises(ClassPairCommitError, match="PARTIAL") as caught:
         _commit(tmp_path, suffix="2", overwrite=True)
     assert caught.value.partial
     assert roster.read_bytes() == before_roster
@@ -257,27 +258,18 @@ def test_preflight_rejects_canonical_symlink(tmp_path):
         link.symlink_to(target)
     except (OSError, NotImplementedError):
         pytest.skip("symlinks unavailable")
-    with pytest.raises(pair.ClassPairCommitError, match="symbolic link"):
+    with pytest.raises(ClassPairCommitError, match="symbolic link"):
         _commit(tmp_path)
     assert link.is_symlink()
     assert target.read_bytes() == b"keep"
     assert not class_metadata_path(tmp_path, CLASS).exists()
 
 
-def test_legacy_ui_shape_and_partial_failure_reporting(tmp_path, monkeypatch, capsys):
-    original = pair.write_class_roster
-
-    def commit_then_raise(*args, **kwargs):
-        original(*args, **kwargs)
-        raise OSError("synthetic postcommit failure")
-
-    monkeypatch.setattr(pair, "write_class_roster", commit_then_raise)
+def test_native_pair_wrapper_refuses_without_writing(tmp_path, capsys):
     outcome = write_roster_with_class_metadata(
-        workspace_root=tmp_path,
-        class_id=CLASS,
-        period="2",
-        students=_student(),
-        school_year=YEAR,
+        workspace_root=tmp_path, class_id=CLASS, period="2",
+        students=_student(), school_year=YEAR,
     )
     assert outcome is None
-    assert "PARTIAL CLASS UPDATE" in capsys.readouterr().out
+    assert "roster saves are disabled" in capsys.readouterr().out
+    assert not list(tmp_path.iterdir())

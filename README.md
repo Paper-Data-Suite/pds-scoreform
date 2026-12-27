@@ -4,7 +4,7 @@ ScoreForm is a local-first classroom OMR tool for generating printable answer
 sheets and scoring scanned multiple-choice responses through Paper Data Suite
 Core.
 
-Current version: `0.13.0`.
+Current version: `0.14.0`.
 
 ScoreForm is pre-1.0. Scan quality affects reliability, and teachers must
 manually verify results before recording grades. It is not a gradebook, does not
@@ -13,7 +13,7 @@ choose the official attempt or grade, and does not provide LMS export.
 ## Release contract
 
 - Python: 3.11 or newer
-- PDS Core: `pds-core>=0.6.5,<0.7`
+- PDS Core: `pds-core>=0.6.9,<0.7`
 - Core routing contract: `1`
 - QR payload schema: `PDS2`
 - route-registration schema: `1`
@@ -33,22 +33,22 @@ rather than being multiplied across every matrix cell. See
 
 ## Installation
 
-PDS Core 0.6.5 is the current release-qualification reference and is distributed
-separately through the verified PDS Core `v0.6.5` GitHub Release; it is not
+PDS Core 0.6.9 is the current release-qualification reference and is distributed
+separately through the verified PDS Core `v0.6.9` GitHub Release; it is not
 published to PyPI. Download its wheel and the ScoreForm
 wheel, create and activate a Python 3.11+ virtual environment, install Poppler
 so `pdftoppm` is available for PDF scans, then install both distributions
 noneditably:
 
 ```powershell
-python -m pip install .\pds_core-0.6.5-py3-none-any.whl
-python -m pip install .\scoreform-0.13.0-py3-none-any.whl
+python -m pip install .\pds_core-0.6.9-py3-none-any.whl
+python -m pip install .\scoreform-0.14.0-py3-none-any.whl
 python -m pip check
 scoreform --version
 scoreform --help
 ```
 
-ScoreForm's dependency metadata enforces `pds-core>=0.6.5,<0.7`, but pip cannot
+ScoreForm's dependency metadata enforces `pds-core>=0.6.9,<0.7`, but pip cannot
 download Core from PyPI. A compatible Core wheel must be available to pip
 before ScoreForm is installed. ScoreForm's GitHub Release does not repackage or
 bundle Core.
@@ -56,7 +56,10 @@ bundle Core.
 ScoreForm 0.12.1 is a compatibility repair for `scoreform_academic_result_manifest_v1`: durable Core Standards Profile and Standard identities are preserved exactly even when they contain punctuation outside Core's unrelated generic routing/path identifier grammar. Existing v1 structure and publication semantics remain unchanged, and the historical v0.12.1 release was qualified against Core 0.6.4. ScoreForm <=0.12.0 readers may reject corrected v1 instances containing punctuation-bearing Standards identities; ScoreForm >=0.12.1 corrects that reader/producer defect. Meridian requires a separate exact-reader qualification before claiming support for ScoreForm 0.12.1. See [`docs/v0.12.1_release_audit.md`](docs/v0.12.1_release_audit.md).
 Historical release records remain available for [v0.12.0](docs/v0.12.0_release_audit.md), [v0.11.0](docs/v0.11.0_release_audit.md), and [v0.10.0](docs/v0.10.0_release_compatibility.md).
 
-Release note (Issue #229): ScoreForm 0.13.0 incorporates the Core 0.6.5 reader contract and Issue #227 integrity hardening. The published v0.12.1 release and its original Core 0.6.4 qualification remain historical records.
+This is the 0.14.0 candidate. Workspace & Classroom Management hands classroom
+changes to Core. Only Core 0.6.9 is approved for these writes. If the workspace
+or school year changes, reselect the classroom before continuing. Use a separate
+environment for evaluation until Suite approves a managed composition.
 
 Adopting Core 0.6 does not by itself register work, generate manifests,
 publish results, build the catalog, or calculate Grades. ScoreForm remains
@@ -212,6 +215,12 @@ against current canonical workspace records. ScoreForm stores no roster, student
 response, score, result, scan, or publication payload merely to provide this
 continuity. Direct CLI commands never consume interactive assignment context.
 
+**Development candidate note (Issues #231/#232):** Shared Core class/roster
+administration is required before assignment setup or answer-sheet generation.
+Native ScoreForm roster writes are disabled while the corrected Core classroom
+composition is qualified. Existing rosters, records, and scoring contracts are
+not migrated or rewritten. See [synthetic and teacher workflow qualification](docs/issue232_safety_and_synthetic.md).
+
 Important direct commands include:
 
 ```text
@@ -290,7 +299,7 @@ selection, grading, or portfolio policy. See
 
 Release readiness now also runs the complete academic-result producer lifecycle
 and the guided SF-AC10/SF-AC11 sharing journeys from the clean installed ScoreForm
-wheel against the current Core 0.6.5 reference release:
+wheel against the current Core 0.6.9 reference release:
 native synthetic results, registration, immutable manifests, publication,
 catalog verification, public reading, supersession, withdrawal, and registry
 audit. See
@@ -461,11 +470,11 @@ for the `SF-AC08` contract, privacy boundaries, cancellation semantics, and the
 physical acceptance handoff to #195.
 
 
-## v0.13.0 release records
+## v0.14.0 release records
 
-- [`RELEASE_NOTES_v0.13.0.md`](RELEASE_NOTES_v0.13.0.md) — v0.13.0 GitHub Release body (draft until publication)
-- [`docs/v0.13.0_release_audit.md`](docs/v0.13.0_release_audit.md) — v0.13.0 qualification audit (pending evidence)
-- [`docs/v0.13.0_release_checklist.md`](docs/v0.13.0_release_checklist.md) — v0.13.0 release qualification gates
+- [`RELEASE_NOTES_v0.14.0.md`](RELEASE_NOTES_v0.14.0.md) — v0.14.0 GitHub Release body (draft until publication)
+- [`docs/v0.14.0_release_audit.md`](docs/v0.14.0_release_audit.md) — v0.14.0 qualification audit (pending evidence)
+- [`docs/v0.14.0_release_checklist.md`](docs/v0.14.0_release_checklist.md) — v0.14.0 release qualification gates
 
 ## v0.12.1 release records
 

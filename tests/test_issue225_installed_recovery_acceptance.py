@@ -31,8 +31,8 @@ def _wheel(path: Path, name: str, version: str) -> Path:
 
 
 def test_matching_core_wheel_identity(tmp_path):
-    core = _wheel(tmp_path / "pds_core-0.6.5-py3-none-any.whl", "pds-core", "0.6.5")
-    assert inspect_wheel(core, "pds-core") == "0.6.5"
+    core = _wheel(tmp_path / "pds_core-0.6.9-py3-none-any.whl", "pds-core", "0.6.9")
+    assert inspect_wheel(core, "pds-core") == "0.6.9"
     assert len(sha256(core)) == 64
 
 
@@ -42,13 +42,13 @@ def test_matching_scoreform_wheel_identity(tmp_path):
 
 
 def test_reject_wrong_wheel_distribution(tmp_path):
-    candidate = _wheel(tmp_path / "wrong-0.6.5-py3-none-any.whl", "wrong", "0.6.5")
+    candidate = _wheel(tmp_path / "wrong-0.6.9-py3-none-any.whl", "wrong", "0.6.9")
     with pytest.raises(RecoveryWheelAcceptanceError, match="name or version"):
         inspect_wheel(candidate, "pds-core")
 
 
 def test_reject_wheel_with_no_metadata(tmp_path):
-    candidate = tmp_path / "pds_core-0.6.5-py3-none-any.whl"
+    candidate = tmp_path / "pds_core-0.6.9-py3-none-any.whl"
     with ZipFile(candidate, "w") as archive:
         archive.writestr("other.txt", "not metadata")
     with pytest.raises(RecoveryWheelAcceptanceError, match="one METADATA"):
@@ -56,20 +56,20 @@ def test_reject_wheel_with_no_metadata(tmp_path):
 
 
 def test_reject_duplicate_metadata(tmp_path):
-    candidate = tmp_path / "pds_core-0.6.5-py3-none-any.whl"
+    candidate = tmp_path / "pds_core-0.6.9-py3-none-any.whl"
     with ZipFile(candidate, "w") as archive:
-        archive.writestr("a.dist-info/METADATA", "Name: pds-core\nVersion: 0.6.5\n")
-        archive.writestr("b.dist-info/METADATA", "Name: pds-core\nVersion: 0.6.5\n")
+        archive.writestr("a.dist-info/METADATA", "Name: pds-core\nVersion: 0.6.9\n")
+        archive.writestr("b.dist-info/METADATA", "Name: pds-core\nVersion: 0.6.9\n")
     with pytest.raises(RecoveryWheelAcceptanceError, match="one METADATA"):
         inspect_wheel(candidate, "pds-core")
 
 
-@pytest.mark.parametrize("version", ["0.6.5", "0.6.6", "0.6.98"])
+@pytest.mark.parametrize("version", ["0.6.9", "0.6.10", "0.6.98"])
 def test_accept_supported_core_versions(version):
     validate_core_version(version)
 
 
-@pytest.mark.parametrize("version", ["0.6.3", "0.6.4", "0.7.0", "0.5.99", "1.0.0", "0.6.5rc1", "bad"])
+@pytest.mark.parametrize("version", ["0.6.3", "0.6.4", "0.6.5", "0.6.8", "0.7.0", "0.5.99", "1.0.0", "0.6.9rc1", "bad"])
 def test_reject_unsupported_core_versions(version):
     with pytest.raises(RecoveryWheelAcceptanceError):
         validate_core_version(version)

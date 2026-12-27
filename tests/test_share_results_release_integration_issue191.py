@@ -28,10 +28,10 @@ def test_package_contract_stays_core_06_range_without_meridian_dependency() -> N
         for item in requirements
         if canonicalize_name(item.name) == "pds-core"
     )
-    assert str(core.specifier) in {">=0.6.5,<0.7", "<0.7,>=0.6.5"}
+    assert str(core.specifier) in {">=0.6.9,<0.7", "<0.7,>=0.6.9"}
     assert "pds-meridian" not in names
     assert "meridian" not in names
-    assert project["version"] == "0.13.0"
+    assert project["version"] == "0.14.0"
 
 
 def test_current_docs_describe_guided_core_mediated_sharing() -> None:
@@ -43,8 +43,8 @@ def test_current_docs_describe_guided_core_mediated_sharing() -> None:
     for text in (readme, cli_help, cli_contract, guide):
         assert "Share Results with Meridian" in text
         assert "available for Meridian to consume" in text
-    assert "pds-core>=0.6.5,<0.7" in guide
-    assert "Core 0.6.5" in guide
+    assert "pds-core>=0.6.9,<0.7" in guide
+    assert "Core 0.6.9" in guide
     assert "does not mean that Meridian has already imported" in guide
     assert "does **not** import" in guide
 
@@ -81,13 +81,13 @@ def test_release_reference_is_exact_core_064_but_not_dependency_pin() -> None:
     validate = _read("scripts/validate_release_install.ps1")
     run_tests = _read("run_tests.ps1")
 
-    assert 'EXPECTED_VERSION = Version("0.6.5")' in verifier
-    assert "v0.6.5" in workflow
-    assert "pds_core-0.6.5-py3-none-any.whl" in workflow
-    assert "9ace75f17b23b7f0ed6a709d531af5120db43d0325b4148d26f2d6ba1d4b3c18" in workflow
-    assert 'ExpectedCoreVersion = "0.6.5"' in validate
-    assert "pds-core 0.6.5" in run_tests
-    assert "pds-core==0.6.5" not in _read("pyproject.toml")
+    assert 'EXPECTED_VERSION = Version("0.6.9")' in verifier
+    assert "v0.6.9" in workflow
+    assert "pds_core-0.6.9-py3-none-any.whl" in workflow
+    assert "1a0dd68593106c74a7dcb159cc642d424199f52708ea04385df129a430d3a9f4" in workflow
+    assert 'ExpectedCoreVersion = "0.6.9"' in validate
+    assert "pds-core 0.6.9" in run_tests
+    assert "pds-core==0.6.9" not in _read("pyproject.toml")
 
 
 def test_guided_production_code_has_no_meridian_import_or_projection_call() -> None:

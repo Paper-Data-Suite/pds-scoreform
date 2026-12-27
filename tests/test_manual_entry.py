@@ -2,6 +2,8 @@
 
 import csv
 
+from fixture_core_roster import seed_core_roster
+
 from scoreform.folders import setup_assignment_folder
 from scoreform.results import export_routed_results
 from scoreform.work_paths import scoreform_work_paths
@@ -25,6 +27,7 @@ def test_manual_entry_routed_export_writes_canonical_results(tmp_path) -> None:
         "answer_key": {"1": "A"},
         "standards": {"1": []},
     }
+    seed_core_roster(tmp_path, roster)
     assert setup_assignment_folder(
         roster, assignment, workspace_root=tmp_path
     ) is not None

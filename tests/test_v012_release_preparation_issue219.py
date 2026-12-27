@@ -20,22 +20,22 @@ from scripts.run_v012_combined_wheel_acceptance import (
 )
 
 ROOT = Path(__file__).resolve().parents[1]
-CORE_HASH = "9ace75f17b23b7f0ed6a709d531af5120db43d0325b4148d26f2d6ba1d4b3c18"
+CORE_HASH = "1a0dd68593106c74a7dcb159cc642d424199f52708ea04385df129a430d3a9f4"
 
 
 def _text(relative: str) -> str:
     return (ROOT / relative).read_text(encoding="utf-8")
 
 
-def test_active_distribution_identity_is_v0130_release() -> None:
+def test_active_distribution_identity_is_v0140_release() -> None:
     project = tomllib.loads(_text("pyproject.toml"))["project"]
-    assert project["version"] == "0.13.0"
-    assert "pds-core>=0.6.5,<0.7" in project["dependencies"]
-    assert compatibility.RELEASE_VERSION == "0.13.0"
+    assert project["version"] == "0.14.0"
+    assert "pds-core>=0.6.9,<0.7" in project["dependencies"]
+    assert compatibility.RELEASE_VERSION == "0.14.0"
     assert compatibility.HISTORICAL_V012_RELEASE_VERSION == "0.12.0"
 
 
-def test_generic_release_defaults_are_v0130() -> None:
+def test_generic_release_defaults_are_v0140() -> None:
     for relative in (
         "scripts/validate_release_install.ps1",
         "scripts/verify_installed_release.py",
@@ -43,7 +43,7 @@ def test_generic_release_defaults_are_v0130() -> None:
         "scripts/verify_release_artifacts.py",
     ):
         text = _text(relative)
-        assert "0.13.0" in text
+        assert "0.14.0" in text
         assert 'default="0.12.0"' not in text
         assert '$Version = "0.12.0"' not in text
 
@@ -65,14 +65,14 @@ def test_current_v0121_records_and_historical_v012_evidence_are_distinct() -> No
         assert "0.12.1" not in historical
 
     readme = _text("README.md")
-    assert "RELEASE_NOTES_v0.13.0.md" in readme
+    assert "RELEASE_NOTES_v0.14.0.md" in readme
     assert "RELEASE_NOTES_v0.12.1.md" in readme
     assert "RELEASE_NOTES_v0.12.0.md" in readme
     assert "RELEASE_NOTES_v0.11.0.md" in readme
 
 
 def test_v012_combined_and_results_harnesses_use_exact_core_064() -> None:
-    assert COMBINED_CORE_VERSION == RESULTS_CORE_VERSION == "0.6.5"
+    assert COMBINED_CORE_VERSION == RESULTS_CORE_VERSION == "0.6.9"
     assert COMBINED_CORE_HASH == RESULTS_CORE_HASH == CORE_HASH
 
     runner = _text("scripts/run_v012_combined_wheel_acceptance.py")
@@ -100,15 +100,15 @@ def test_active_ci_and_local_gate_use_v012_family_and_v0121_identity() -> None:
     assert "run_v012_combined_wheel_acceptance.py" in local
     assert "Validate installed Results Analysis workflow" in local
     assert "run_results_analysis_wheel_acceptance.py" in local
-    assert "ScoreForm 0.13.0" in local
+    assert "ScoreForm 0.14.0" in local
 
 
 def test_readme_names_current_and_historical_release_records() -> None:
     readme = _text("README.md")
-    assert "Current version: `0.13.0`." in readme
-    assert "scoreform-0.13.0-py3-none-any.whl" in readme
+    assert "Current version: `0.14.0`." in readme
+    assert "scoreform-0.14.0-py3-none-any.whl" in readme
     assert "RELEASE_NOTES_v0.12.1.md" in readme
-    assert "v0.13.0_release_audit.md" in readme
+    assert "v0.14.0_release_audit.md" in readme
     assert "## v0.12.0 release records" in readme
     assert "## v0.11.0 release records" in readme
 
@@ -142,7 +142,7 @@ def test_local_gate_bootstraps_released_core_before_editable_install() -> None:
     local = _text("run_tests.ps1")
 
     bootstrap_install = local.index(
-        "Install authenticated released pds-core 0.6.5 into release environment"
+        "Install authenticated released pds-core 0.6.9 into release environment"
     )
     editable_install = local.index(
         "Install ScoreForm editable with development extras"
@@ -153,7 +153,7 @@ def test_local_gate_bootstraps_released_core_before_editable_install() -> None:
 
     assert bootstrap_install < editable_install < later_core_gate
     assert "scoreform-bootstrap-core-wheel-" in local
-    assert "pds_core-0.6.5-py3-none-any.whl" in local[:editable_install]
+    assert "pds_core-0.6.9-py3-none-any.whl" in local[:editable_install]
     assert CORE_HASH in local[:editable_install]
     assert (
         "& $Python -m pip install --quiet $BootstrapResolvedCoreWheel"

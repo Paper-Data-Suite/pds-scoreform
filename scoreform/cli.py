@@ -486,13 +486,25 @@ def launch_menu(context_session=None):
     session = (
         AssignmentContextSession() if context_session is None else context_session
     )
+    from scoreform.teacher_handoff import (
+        interactive_teacher_session,
+        visit_teacher_menu,
+    )
+
+    notice = None
     try:
         while True:
             clear_screen()
             print_menu_header("Main Menu")
+            if notice:
+                print(notice)
+                notice = None
             print("1. Assignment Management")
             print("2. Roster Management")
-            print("3. Workspace Settings")
+            print("3. Workspace & Classroom Management")
+            print("S. Scan Filing Settings")
+            if interactive_teacher_session():
+                print("6. Notes & Tasks (:notes)")
             print("4. Help")
             print_scoreform_navigation_options(back=False, main_menu=False)
 
@@ -518,8 +530,23 @@ def launch_menu(context_session=None):
 
                     launch_roster_menu()
 
-                elif choice == "3":
-                    launch_workspace_menu()
+                elif choice == "3" or (
+                    interactive_teacher_session()
+                    and choice.casefold() in {"6", ":notes"}
+                ):
+                    visit = visit_teacher_menu(
+                        session, notes=choice != "3", interactive=interactive_teacher_session(),
+                        read_line=sys.stdin.readline, output=sys.stdout, error_output=sys.stderr,
+                        choice=":notes" if choice == "6" else choice,
+                    )
+                    notice = visit.message
+                    if visit.quit_requested:
+                        return 0
+
+                elif choice.casefold() == "s":
+                    from scoreform.menu_scan_filing import launch_scan_filing_menu
+
+                    launch_scan_filing_menu()
 
                 elif choice == "4":
                     clear_screen()

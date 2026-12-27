@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 import pytest
+from fixture_core_roster import seed_core_roster
 from pds_core.routes import module_work_dir
 from pds_core.routing_models import ModuleWorkRef
 
@@ -112,6 +113,7 @@ def test_setup_reuses_equivalent_records_and_rejects_collisions(tmp_path):
     marker = sibling / "keep.txt"
     marker.write_text("other module", encoding="utf-8")
 
+    seed_core_roster(tmp_path, _roster())
     first = setup_assignment_folder(
         _roster(),
         _assignment(),
@@ -146,6 +148,7 @@ def test_setup_reuses_equivalent_records_and_rejects_collisions(tmp_path):
 
 
 def test_discovery_is_direct_scoreform_only_and_ignores_unqualified_roots(tmp_path, capsys):
+    seed_core_roster(tmp_path, _roster())
     setup_assignment_folder(_roster(), _assignment("z_quiz"), workspace_root=tmp_path)
     setup_assignment_folder(_roster(), _assignment("a_quiz"), workspace_root=tmp_path)
 

@@ -102,6 +102,10 @@ def fixture(root: Path, *, pages: int) -> tuple[tuple[object, ...], object]:
         "class_id": "class1", "student_id": "student1", "last_name": "Synthetic",
         "first_name": "Student", "period": "4",
     }
+    from pds_core.classes import write_class_roster
+    from pds_core.rosters import create_roster
+    fixture_roster = {'class_id': 'class1', 'students': [student]}
+    write_class_roster(root, create_roster(fixture_roster["class_id"], fixture_roster["students"]))
     setup = setup_assignment_folder(
         {"class_id": "class1", "students": [student]}, assignment,
         workspace_root=root,

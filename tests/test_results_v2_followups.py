@@ -4,6 +4,7 @@ import csv
 from dataclasses import replace
 
 import pytest
+from fixture_core_roster import seed_core_roster
 
 from scoreform import results as results_module
 from scoreform.folders import setup_assignment_folder
@@ -40,6 +41,7 @@ def _setup(tmp_path, *, question_count=1):
         "answer_key": {str(number): "A" for number in range(1, question_count + 1)},
         "standards": {str(number): [] for number in range(1, question_count + 1)},
     }
+    seed_core_roster(tmp_path, roster)
     assert setup_assignment_folder(roster, assignment, workspace_root=tmp_path)
 
 

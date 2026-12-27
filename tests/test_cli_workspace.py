@@ -189,23 +189,23 @@ def test_workspace_error_is_user_facing(monkeypatch, capsys):
     assert "Error: cannot use workspace" in capsys.readouterr().out
 
 
-def test_workspace_menu_opens_and_returns(monkeypatch, capsys):
-    responses = iter(["3", "6", "5"])
+def test_workspace_menu_noninteractive_refuses_and_returns(monkeypatch, capsys):
+    responses = iter(["3", "5"])
     monkeypatch.setattr("builtins.input", lambda _prompt="": next(responses))
 
     assert scoreform.cli.launch_menu() == 0
-
     output = capsys.readouterr().out
-    assert "ScoreForm\nWorkspace Settings" in output
-    assert "1. Show current workspace" in output
-    assert "2. Set workspace folder" in output
-    assert "3. Validate/create current workspace" in output
-    assert "4. School year settings" in output
-    assert "5. Reset saved workspace preference" in output
-    assert output.count("B. Back") == 1
-    assert output.count("M. Main Menu") == 1
-    assert output.count("Q. Quit") == 3  # initial main, submenu, redrawn main
+    assert "Workspace & Classroom Management requires an interactive session." in output
+    assert "1. Show current workspace" not in output
+    assert output.count("Q. Quit") == 2
     assert "Goodbye." in output
+
+
+def test_legacy_workspace_settings_remain_available_as_direct_helper(monkeypatch, capsys):
+    responses = iter(["6"])
+    monkeypatch.setattr("builtins.input", lambda _prompt="": next(responses))
+    assert scoreform.cli.launch_workspace_menu() == 0
+    assert "ScoreForm\nWorkspace Settings" in capsys.readouterr().out
 
 
 def test_workspace_menu_blank_set_path_cancels(monkeypatch, capsys):

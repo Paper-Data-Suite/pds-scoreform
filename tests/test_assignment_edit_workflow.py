@@ -1,5 +1,7 @@
 """Assignment editing uses module-qualified ScoreForm discovery."""
 
+from fixture_core_roster import seed_core_roster
+
 from scoreform import assignment_workflows
 from scoreform.assignment import load_assignment
 from scoreform.folders import setup_assignment_folder
@@ -33,6 +35,7 @@ def test_assignment_edit_updates_only_canonical_assignment(tmp_path, monkeypatch
         "choices": ["A", "B", "C", "D"], "answer_key": {"1": "A"},
         "standards": {"1": []},
     }
+    seed_core_roster(tmp_path, roster)
     assert setup_assignment_folder(
         roster, assignment, workspace_root=tmp_path
     ) is not None

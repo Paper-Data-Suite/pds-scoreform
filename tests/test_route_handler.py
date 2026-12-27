@@ -6,6 +6,7 @@ from dataclasses import replace
 import cv2
 import numpy as np
 import pytest
+from fixture_core_roster import seed_core_roster
 from pds_core.route_registrations import resolve_route_registration
 from pds_core.routing_models import ModuleRecordRef, RouteRegistration, RouteResolution
 from pds_core.scan_retention import retain_source_scan
@@ -51,6 +52,7 @@ def test_handler_uses_core_resolution_and_retained_source(tmp_path, monkeypatch)
         "first_name": "Jane",
         "period": "1",
     }
+    seed_core_roster(tmp_path, {'class_id': 'class1', 'students': [student]})
     setup = setup_assignment_folder(
         {"class_id": "class1", "students": [student]},
         assignment,

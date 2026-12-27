@@ -16,7 +16,7 @@ from datetime import UTC, datetime
 from importlib import metadata
 from pathlib import Path
 
-CORE_VERSION = "0.6.5"
+CORE_VERSION = "0.6.9"
 MANIFEST = "scoreform_academic_result_manifest_v1"
 READER = "scoreform_academic_result_reader_v1"
 FIXTURE = Path("tests/fixtures/publication/scoreform_academic_result_manifest_v1.json")

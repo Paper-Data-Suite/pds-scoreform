@@ -14,6 +14,12 @@ GitHub milestones are project-management buckets. Package versions describe inst
 
 ## [Unreleased]
 
+## [v0.14.0] - Candidate
+
+- Hand classroom changes and Notes to Core, checking the active workspace and school year on return. Require Core 0.6.9 or later within 0.6.x. Only 0.6.9 is approved for classroom writes.
+- Add a second printed QR code and fallback reading for damaged scans. Keep manual review for ambiguous results.
+- Exercise the assessment lifecycle using a repeatable 29-student synthetic classroom.
+
 ## [v0.13.0] - 2026-10-10
 
 ### Added

@@ -24,7 +24,6 @@ from pds_core.classes import (
 )
 from pds_core.classes import (
     load_class_roster,
-    write_class_roster,
 )
 from pds_core.rosters import (
     RosterError,
@@ -43,11 +42,8 @@ from scoreform.assignment_creation import (
     AssignmentCreationError,
     commit_new_assignment,
 )
-from scoreform.class_pair_commit import (
-    ClassPairCommitError,
-    commit_class_pair,
-)
 from scoreform.roster import _core_roster_to_legacy_dict
+from scoreform.roster_write_policy import validate_standalone_roster_destination
 from scoreform.standards_workflows import (
     attach_standard_to_questions as attach_standard_to_questions,
 )
@@ -94,6 +90,18 @@ def _stdout_supports_color():
 
 def print_menu_header(title=None):
     """Print the ScoreForm menu identity and an optional workflow title."""
+    if title:
+        try:
+            from pds_core.teacher_ui import TeacherScreenHeader, render_teacher_header
+        except ImportError:
+            pass  # Core 0.6.5 does not provide the v1 shared renderer.
+        else:
+            # Shared renderer owns the exact green/ANSI form; existing
+            # conservative stream probe preserves supported older terminals.
+            print(render_teacher_header(TeacherScreenHeader("ScoreForm", title),
+                                        ansi=bool(_stdout_supports_color())))
+            print()
+            return
     application_name = "ScoreForm"
     if _stdout_supports_color():
         application_name = f"{GREEN_ANSI}{application_name}{RESET_ANSI}"
@@ -357,11 +365,6 @@ def _roster_workflows_module():
     roster_workflows.pause_for_user = pause_for_user
     roster_workflows.print_menu_header = print_menu_header
     roster_workflows.suggest_class_id = suggest_class_id
-    roster_workflows.write_class_roster = write_class_roster
-    roster_workflows.write_roster_csv = write_roster_csv
-    roster_workflows.write_roster_with_class_metadata = (
-        write_roster_with_class_metadata
-    )
     return roster_workflows
 
 
@@ -404,7 +407,7 @@ def prompt_view_roster():
 
 
 def write_roster_csv(path, class_id, period, students):
-    """Write a roster CSV file.
+    """Write a standalone roster CSV file, never a managed class roster.
 
     Args:
         path: Output CSV file path.
@@ -422,6 +425,7 @@ def write_roster_csv(path, class_id, period, students):
             if not validate_identifier("student_id", student.get("student_id"), context="roster"):
                 return False
 
+        validate_standalone_roster_destination(path)
         rows = [
             {
                 "student_id": student["student_id"],
@@ -442,6 +446,7 @@ def write_roster_csv(path, class_id, period, students):
                 print(f"Error: Could not create parent directory '{parent_dir}': {e}")
                 return False
 
+        validate_standalone_roster_destination(path)
         write_core_roster(path, roster, overwrite=True)
         return True
     except RosterError as e:
@@ -461,23 +466,11 @@ def write_roster_with_class_metadata(
     school_year,
     overwrite=False,
 ):
-    """Coordinate Core's class files without claiming cross-file atomicity."""
-    try:
-        return commit_class_pair(
-            workspace_root=workspace_root,
-            class_id=class_id,
-            period=period,
-            students=students,
-            school_year=school_year,
-            overwrite=overwrite,
-        )
-    except ClassPairCommitError as error:
-        status = "PARTIAL CLASS UPDATE" if error.partial else "Class update failed"
-        print(f"Error: {status}: {error}")
-        return None
-    except Exception as error:
-        print(f"Error: Could not write class roster files: {error}")
-        return None
+    """Refuse unsupported paired publication without calling either writer."""
+    from scoreform.roster_write_policy import NATIVE_ROSTER_REFUSAL
+
+    print(f"Error: {NATIVE_ROSTER_REFUSAL}")
+    return None
 
 
 def write_assignment_json(path, assignment):

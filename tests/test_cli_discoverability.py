@@ -109,7 +109,7 @@ def assert_version_output(result):
     assert result.returncode == 0
     output = combined_output(result)
     assert "ScoreForm" in output
-    assert re.search(r"^ScoreForm 0\.13\.0$", output, re.MULTILINE)
+    assert re.search(r"^ScoreForm 0\.14\.0$", output, re.MULTILINE)
 
 
 def test_version_flag_prints_package_version():
@@ -123,7 +123,7 @@ def test_version_command_prints_package_version():
 def test_get_version_prefers_local_pyproject_over_installed_metadata(monkeypatch):
     monkeypatch.setattr(scoreform.cli_help, "version", lambda package_name: "0.4.0")
 
-    assert scoreform.cli.get_version() == "0.13.0"
+    assert scoreform.cli.get_version() == "0.14.0"
 
 
 def test_main_without_args_can_print_help_without_launching_menu(capsys):
@@ -224,7 +224,7 @@ def test_main_menu_is_teacher_centered_and_omits_assignment_operations():
     assert "\x1b[" not in output
     assert "1. Assignment Management" in output
     assert "2. Roster Management" in output
-    assert "3. Workspace Settings" in output
+    assert "3. Workspace & Classroom Management" in output
     assert "4. Help" in output
     assert output.count("Q. Quit") == 1
     assert "B. Back" not in output
@@ -274,7 +274,7 @@ def test_roster_management_menu_still_contains_teacher_workflows():
     assert "ScoreForm\nRoster Management" in output
     assert "1. Create a class roster" in output
     assert "2. View a class roster" in output
-    assert "3. Edit class roster" in output
+    assert "3. Edit class roster (use PDS Core; saving disabled)" in output
     assert "4. Validate a roster file" in output
     assert output.count("B. Back") == 1
     assert output.count("M. Main Menu") == 1

@@ -3,6 +3,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 import pytest
+from fixture_core_roster import seed_core_roster
 from pds_core.pds2 import parse_pds2_payload
 from pds_core.route_registrations import load_route_registration
 from pds_core.routes import route_registration_path
@@ -63,6 +64,7 @@ def _managed_sources(
     selected = students or [_student()]
     roster = {"class_id": "class1", "students": selected}
     assignment = _assignment(question_count, layout_id)
+    seed_core_roster(tmp_path, roster)
     setup = setup_assignment_folder(
         roster, assignment, workspace_root=tmp_path
     )
