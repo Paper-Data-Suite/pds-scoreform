@@ -41,6 +41,7 @@ def snapshot(root: Path):
 
 
 def exercise(root: Path) -> dict:
+    from pds_core import enrollment_history as history
     from pds_core.class_metadata import (
         create_class_metadata,
         write_class_metadata_for_class,
@@ -71,14 +72,14 @@ def exercise(root: Path) -> dict:
     original_env = {k: os.environ[k] for k in ("PDS_WORKSPACE_ROOT", *PROFILE_KEYS)}
     cases = []
 
-    def seed(path: Path):
+    def seed(path: Path, rows):
         path.mkdir()
         ensure_workspace_root(path)
         open_school_year(path, YEAR, opened_at=STAMP)
         write_class_metadata_for_class(path, create_class_metadata(CLASS, YEAR, created_at=STAMP))
-        write_class_roster(path, create_roster(CLASS, ROWS))
+        write_class_roster(path, create_roster(CLASS, rows))
         require(folders.setup_assignment_folder(
-            {"class_id": CLASS, "students": ROWS},
+            {"class_id": CLASS, "students": rows},
             {"assignment_id": WORK, "title": "Fictional", "question_count": 1,
              "choices": ["A", "B", "C", "D"], "answer_key": {"1": "A"}, "standards": {"1": []}},
             workspace_root=path,
@@ -92,8 +93,12 @@ def exercise(root: Path) -> dict:
         for key in PROFILE_KEYS:
             os.environ[key] = str(profile)
         first, second = area / "a", area / "b"
-        seed(first)
-        seed(second)
+        tracked = expected in {"edit", "remove"}
+        fixture = [dict(row) for row in ROWS]
+        if tracked:
+            fixture[1]["last_name"] = fixture[0]["last_name"]
+        seed(first, fixture)
+        seed(second, ROWS)
         os.environ["PDS_WORKSPACE_ROOT"] = str(first)
         require(get_workspace_config_path().is_relative_to(profile), "Profile escaped lab.")
         if change == "saved":
@@ -105,6 +110,12 @@ def exercise(root: Path) -> dict:
         session = AssignmentContextSession()
         ref = AssignmentContextRef(CLASS, WORK)
         session.activate(ref, workspace_root=first)
+        if tracked:
+            history.commit_enrollment_baseline(
+                history.plan_enrollment_baseline(first, CLASS, YEAR),
+                confirmed=True, verified_local_admin=True,
+            )
+            original = load_class_roster(first, CLASS).students[0]
         initial_a, initial_b = snapshot(first), snapshot(second)
         witness = None
 
@@ -136,7 +147,27 @@ def exercise(root: Path) -> dict:
         require(snapshot(second) == initial_b, f"{name}: second workspace changed.")
         after = snapshot(first)
         context_retained = session.active == ref and session.recent == (ref,)
-        if expected == "committed":
+        if tracked:
+            require(witness is not None and after != witness, f"{name}: missing commit.")
+            require("ID: 0001" in transcript and "ID: 0002" in transcript, f"{name}: IDs missing.")
+            require(session.active is None and not session.recent, f"{name}: stale context.")
+            require("Changes saved." in transcript, f"{name}: no save receipt.")
+            rows = load_class_roster(first, CLASS).students
+            require(rows and rows[0] == original, f"{name}: namesake changed.")
+            def assignment_files(files):
+                return {k: v for k, v in files.items() if "/modules/scoreform/" in k}
+            before_work = assignment_files(initial_a)
+            require(before_work and before_work == assignment_files(after), f"{name}: work changed.")
+            membership = history.query_enrollment_membership(first, CLASS, YEAR, "0002")
+            require(membership.history_integrity == "coherent", f"{name}: damaged history.")
+            if expected == "edit":
+                require(len(rows) == 2 and rows[1].student_id == "0002"
+                        and rows[1].period == "4" and membership.status == "current",
+                        f"{name}: wrong edit or enrollment.")
+            else:
+                require(len(rows) == 1 and membership.status == "historically_verified",
+                        f"{name}: removal lost enrollment history.")
+        elif expected == "committed":
             require(witness is not None and after != witness, f"{name}: no actual commit.")
             ids = [r.student_id for r in load_class_roster(first, CLASS).students]
             require(ids == ["0001", "0002", "0003"], f"{name}: wrong roster.")
@@ -169,6 +200,9 @@ def exercise(root: Path) -> dict:
 
     add = ["2", "1", "A", "0003", "Fiction", "Three", "1", "DONE"]
     try:
+        case("tracked_edit", ["3", "5"], ["2", "1", "2", "E", "period", "4", "DONE", "C", "M"],
+             expected="edit")
+        case("tracked_remove", ["3", "5"], ["2", "1", "2", "R", "C", "M"], expected="remove")
         case("classroom_back", ["3", "5"], ["B"])
         case("classroom_add", ["3", "5"], [*add, "C", "M"], expected="committed")
         case("classroom_cancel", ["3", "5"], [*add, "B", "M"])

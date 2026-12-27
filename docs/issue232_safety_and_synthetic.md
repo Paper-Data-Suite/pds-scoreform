@@ -99,10 +99,13 @@ python -I -B verify_issue232_core069_handoff.py --lab <absolute-lab> --workspace
 
 This uses real installed ScoreForm Home option 3, Core's classroom controller,
 and Notes & Tasks at Home and Assignment Management under scripted interactive
-terminal I/O. The ten isolated cases exercise Back, actual roster addition,
+terminal I/O. The ten original cases exercise Back, actual roster addition,
 cancellation, environment/saved-preference/year drift at confirmation, Notes
 Back and save, assignment-menu Notes Back, and native ScoreForm roster-write
-refusal. It verifies canonical bytes and assignment-context retention or
+refusal. Two additional cases establish Core enrollment baselines for two
+identically named students, then edit or remove the second by ID. They check
+that the first student and assignment files remain unchanged, the enrollment
+history stays coherent, and stale context clears. The verifier checks canonical bytes and assignment-context retention or
 invalidation; each case has two independently seeded synthetic workspaces
 and an isolated profile. The digital lifecycle remains separate from the
 menu cases. Do not enable native ScoreForm writes on the basis of this run.
