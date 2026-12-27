@@ -2,10 +2,14 @@
 
 ## Scope
 
-Development candidate only. Baseline is ScoreForm main
+The 0.14.0 candidate requires Core >=0.6.9,<0.7. The classroom write gate
+accepts exactly 0.6.9. See the [candidate audit](v0.14.0_release_audit.md)
+for the distinction between feature rehearsals and final release qualification.
+
+The original development rehearsal started from ScoreForm main
 `2b8dc57c305daf2cd65892cd9c42e4faa5a10c75` (tree
-`c5abae5516caa0c1e35e6f682c0e4c609e17e771`), after QR #233. No release,
-dependency-floor promotion, Core vocabulary activation or native writer activation.
+`c5abae5516caa0c1e35e6f682c0e4c609e17e771`), after QR #233. That rehearsal left the dependency floor unchanged.
+Suite deployment and ScoreForm-native roster writes remain disabled for this candidate.
 Keep #231 and #232 open until qualification and owner decisions are reconciled.
 
 - Route shared class/roster administration to Core's v1 public menu contract;
