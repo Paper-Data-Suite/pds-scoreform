@@ -129,3 +129,11 @@ def test_shared_classroom_receipt_does_not_preserve_changed_workspace(tmp_path, 
     result = _visit(session)
     assert "context cleared" in result.message
     assert session.active is None and not session.recent
+
+
+@pytest.mark.parametrize("reported_version", ["0.6.8", "0.6.10"])
+def test_unreviewed_classroom_release_refused_before_menu(monkeypatch, tmp_path, reported_version):
+    monkeypatch.setattr(teacher_handoff, "version", lambda name: reported_version)
+    result = _visit(AssignmentContextSession(), read_line=lambda: pytest.fail("opened menu"))
+    assert "writes are held" in result.message
+    assert not list(tmp_path.iterdir())

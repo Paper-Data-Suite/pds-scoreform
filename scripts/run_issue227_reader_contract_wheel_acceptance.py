@@ -1,4 +1,4 @@
-"""Build candidate ScoreForm and qualify reader v1 against exact released Core 0.6.5.
+"""Build candidate ScoreForm and qualify reader v1 against exact released Core 0.6.9.
 
 All staging is confined to --work. No classroom or workspace path is opened.
 """
@@ -18,9 +18,9 @@ from email import policy
 from email.parser import BytesParser
 from pathlib import Path
 
-CORE_VERSION = "0.6.5"
-CORE_WHEEL_SHA256 = "9ace75f17b23b7f0ed6a709d531af5120db43d0325b4148d26f2d6ba1d4b3c18"
-CORE_WHEEL_NAME = "pds_core-0.6.5-py3-none-any.whl"
+CORE_VERSION = "0.6.9"
+CORE_WHEEL_SHA256 = "1a0dd68593106c74a7dcb159cc642d424199f52708ea04385df129a430d3a9f4"
+CORE_WHEEL_NAME = "pds_core-0.6.9-py3-none-any.whl"
 
 
 class ReaderWheelAcceptanceError(RuntimeError):
@@ -53,14 +53,14 @@ def require_empty_work(work: Path, repository: Path) -> Path:
 
 def verify_released_core_wheel(wheel: Path) -> None:
     if not wheel.is_file() or wheel.name != CORE_WHEEL_NAME:
-        raise ReaderWheelAcceptanceError("Expected exact released Core 0.6.5 wheel filename.")
+        raise ReaderWheelAcceptanceError("Expected exact released Core 0.6.9 wheel filename.")
     if hashlib.sha256(wheel.read_bytes()).hexdigest() != CORE_WHEEL_SHA256:
         raise ReaderWheelAcceptanceError("Core release wheel SHA-256 differs.")
     try:
         with zipfile.ZipFile(wheel) as archive:
             names = [name for name in archive.namelist()
                      if name.endswith(".dist-info/METADATA")]
-            if names != ["pds_core-0.6.5.dist-info/METADATA"]:
+            if names != ["pds_core-0.6.9.dist-info/METADATA"]:
                 raise ReaderWheelAcceptanceError("Core wheel metadata entry is not exact.")
             info = BytesParser(policy=policy.default).parsebytes(archive.read(names[0]))
             if info.get("Name") != "pds-core" or info.get("Version") != CORE_VERSION:

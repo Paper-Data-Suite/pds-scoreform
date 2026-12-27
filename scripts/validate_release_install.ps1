@@ -1,7 +1,7 @@
 param(
     [Parameter(Mandatory = $true)][string]$Python,
-    [string]$Version = "0.13.0",
-    [string]$ExpectedCoreVersion = "0.6.5"
+    [string]$Version = "0.14.0",
+    [string]$ExpectedCoreVersion = "0.6.9"
 )
 
 $ErrorActionPreference = "Stop"

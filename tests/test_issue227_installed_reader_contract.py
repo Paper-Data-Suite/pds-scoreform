@@ -27,10 +27,10 @@ from scripts.verify_installed_issue227_reader_contract import (
 
 
 def test_exact_core_wheel_release_is_pinned() -> None:
-    assert CORE_VERSION == "0.6.5"
-    assert CORE_WHEEL_NAME == "pds_core-0.6.5-py3-none-any.whl"
+    assert CORE_VERSION == "0.6.9"
+    assert CORE_WHEEL_NAME == "pds_core-0.6.9-py3-none-any.whl"
     assert CORE_WHEEL_SHA256 == (
-        "9ace75f17b23b7f0ed6a709d531af5120db43d0325b4148d26f2d6ba1d4b3c18"
+        "1a0dd68593106c74a7dcb159cc642d424199f52708ea04385df129a430d3a9f4"
     )
 
 
@@ -103,8 +103,8 @@ def test_release_readiness_invokes_installed_verifier_outside_checkout() -> None
     assert "Verify installed Issue 227 reader contract v1" in workflow
     assert 'cd "$RUNNER_TEMP"' in workflow
     assert '"$GITHUB_WORKSPACE/scripts/verify_installed_issue227_reader_contract.py"' in workflow
-    assert "--scoreform-version 0.13.0" in workflow
-    assert "--core-version 0.6.5" in workflow
+    assert "--scoreform-version 0.14.0" in workflow
+    assert "--core-version 0.6.9" in workflow
     assert "scoreform-reader-contract-workspace-must-not-exist" in workflow
 
 

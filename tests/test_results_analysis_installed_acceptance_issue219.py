@@ -27,8 +27,8 @@ def test_environment_python_is_platform_specific(tmp_path: Path) -> None:
 
 
 def test_runner_authenticates_exact_released_core_065() -> None:
-    assert CORE_VERSION == "0.6.5"
-    assert CORE_WHEEL_SHA256 == "9ace75f17b23b7f0ed6a709d531af5120db43d0325b4148d26f2d6ba1d4b3c18"
+    assert CORE_VERSION == "0.6.9"
+    assert CORE_WHEEL_SHA256 == "1a0dd68593106c74a7dcb159cc642d424199f52708ea04385df129a430d3a9f4"
 
 
 def test_runner_builds_candidate_artifacts_and_uses_clean_install() -> None:

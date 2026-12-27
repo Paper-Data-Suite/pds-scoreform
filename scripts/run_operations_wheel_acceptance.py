@@ -18,7 +18,7 @@ from pathlib import Path
 from pip._vendor.packaging.utils import canonicalize_name, parse_wheel_filename
 
 CORE_WHEEL_SHA256 = {
-    "0.6.5": "9ace75f17b23b7f0ed6a709d531af5120db43d0325b4148d26f2d6ba1d4b3c18",
+    "0.6.9": "1a0dd68593106c74a7dcb159cc642d424199f52708ea04385df129a430d3a9f4",
 }
 
 
@@ -230,7 +230,7 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--expected-core-version",
         required=True,
-        choices=("0.6.5",),
+        choices=("0.6.9",),
     )
     return parser.parse_args(argv)
 

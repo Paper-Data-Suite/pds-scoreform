@@ -8,8 +8,8 @@ import pytest
 import scripts.verify_release_compatibility as compatibility
 
 
-def test_release_version_is_exact_v0130_identity() -> None:
-    assert compatibility.RELEASE_VERSION == "0.13.0"
+def test_release_version_is_exact_v0140_identity() -> None:
+    assert compatibility.RELEASE_VERSION == "0.14.0"
     assert compatibility.HISTORICAL_RELEASE_VERSION == "0.10.0"
     assert compatibility.HISTORICAL_V011_RELEASE_VERSION == "0.11.0"
     assert compatibility.HISTORICAL_V012_RELEASE_VERSION == "0.12.0"
@@ -55,14 +55,14 @@ def test_import_root_extracts_import_and_from_import_roots() -> None:
     assert roots == ["meridian", "os", "vitrine", "pds_meridian", "scoreform"]
 
 
-def _write_v0130_readme(path: Path) -> None:
+def _write_v0140_readme(path: Path) -> None:
     path.write_text(
         "\n".join(
             [
-                "Current version: `0.13.0`.",
-                "scoreform-0.13.0-py3-none-any.whl",
-                "RELEASE_NOTES_v0.13.0.md",
-                "v0.13.0_release_audit.md",
+                "Current version: `0.14.0`.",
+                "scoreform-0.14.0-py3-none-any.whl",
+                "RELEASE_NOTES_v0.14.0.md",
+                "v0.14.0_release_audit.md",
             ]
         )
         + "\n",
@@ -70,7 +70,7 @@ def _write_v0130_readme(path: Path) -> None:
     )
 
 
-def _write_required_v0130_files(root: Path) -> tuple[Path, ...]:
+def _write_required_v0140_files(root: Path) -> tuple[Path, ...]:
     required = (Path("notes.md"), Path("audit.md"), Path("bridge.py"))
     for relative in required:
         (root / relative).write_text("ok\n", encoding="utf-8")
@@ -92,22 +92,22 @@ def _patch_release_identity_paths(
     monkeypatch.setattr(compatibility, "HISTORICAL_V011_RELEASE_FILES", ())
     monkeypatch.setattr(compatibility, "HISTORICAL_V0121_RELEASE_FILES", ())
     monkeypatch.setattr(compatibility, "HISTORICAL_V012_RELEASE_FILES", historical_v012)
-    monkeypatch.setattr(compatibility, "REQUIRED_V0130_FILES", required)
+    monkeypatch.setattr(compatibility, "REQUIRED_V0140_FILES", required)
 
 
-def test_release_identity_requires_v0130_on_live_surface(
+def test_release_identity_requires_v0140_on_live_surface(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     (tmp_path / "pyproject.toml").write_text(
-        '[project]\nname = "scoreform"\nversion = "0.13.0"\ndependencies = []\n',
+        '[project]\nname = "scoreform"\nversion = "0.14.0"\ndependencies = []\n',
         encoding="utf-8",
     )
     live = tmp_path / "live.txt"
     live.write_text("release 0.10.0\n", encoding="utf-8")
     historical = tmp_path / "historical.txt"
     historical.write_text("released 0.10.0\n", encoding="utf-8")
-    _write_v0130_readme(tmp_path / "README.md")
-    required = _write_required_v0130_files(tmp_path)
+    _write_v0140_readme(tmp_path / "README.md")
+    required = _write_required_v0140_files(tmp_path)
 
     _patch_release_identity_paths(
         monkeypatch,
@@ -120,7 +120,7 @@ def test_release_identity_requires_v0130_on_live_surface(
 
     with pytest.raises(
         compatibility.ReleaseCompatibilityError,
-        match="does not name 0.13.0",
+        match="does not name 0.14.0",
     ):
         compatibility.validate_release_identity()
 
@@ -129,11 +129,11 @@ def test_release_identity_allows_truthful_historical_v010_and_v012(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     (tmp_path / "pyproject.toml").write_text(
-        '[project]\nname = "scoreform"\nversion = "0.13.0"\ndependencies = []\n',
+        '[project]\nname = "scoreform"\nversion = "0.14.0"\ndependencies = []\n',
         encoding="utf-8",
     )
     live = tmp_path / "live.txt"
-    live.write_text("ScoreForm 0.13.0\n", encoding="utf-8")
+    live.write_text("ScoreForm 0.14.0\n", encoding="utf-8")
     historical_v010 = tmp_path / "historical-v010.txt"
     historical_v010.write_text(
         "ScoreForm 0.10.0 release evidence\n", encoding="utf-8"
@@ -142,8 +142,8 @@ def test_release_identity_allows_truthful_historical_v010_and_v012(
     historical_v012.write_text(
         "ScoreForm 0.12.0 release evidence\n", encoding="utf-8"
     )
-    _write_v0130_readme(tmp_path / "README.md")
-    required = _write_required_v0130_files(tmp_path)
+    _write_v0140_readme(tmp_path / "README.md")
+    required = _write_required_v0140_files(tmp_path)
 
     _patch_release_identity_paths(
         monkeypatch,
@@ -161,22 +161,22 @@ def test_release_identity_rejects_rewritten_historical_v012(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     (tmp_path / "pyproject.toml").write_text(
-        '[project]\nname = "scoreform"\nversion = "0.13.0"\ndependencies = []\n',
+        '[project]\nname = "scoreform"\nversion = "0.14.0"\ndependencies = []\n',
         encoding="utf-8",
     )
     live = tmp_path / "live.txt"
-    live.write_text("ScoreForm 0.13.0\n", encoding="utf-8")
+    live.write_text("ScoreForm 0.14.0\n", encoding="utf-8")
     historical_v010 = tmp_path / "historical-v010.txt"
     historical_v010.write_text(
         "ScoreForm 0.10.0 release evidence\n", encoding="utf-8"
     )
     historical_v012 = tmp_path / "historical-v012.txt"
     historical_v012.write_text(
-        "ScoreForm 0.12.0 release evidence rewritten for 0.13.0\n",
+        "ScoreForm 0.12.0 release evidence rewritten for 0.14.0\n",
         encoding="utf-8",
     )
-    _write_v0130_readme(tmp_path / "README.md")
-    required = _write_required_v0130_files(tmp_path)
+    _write_v0140_readme(tmp_path / "README.md")
+    required = _write_required_v0140_files(tmp_path)
 
     _patch_release_identity_paths(
         monkeypatch,
@@ -189,7 +189,7 @@ def test_release_identity_rejects_rewritten_historical_v012(
 
     with pytest.raises(
         compatibility.ReleaseCompatibilityError,
-        match="historical v0.12 release surface was rewritten as 0.13.0",
+        match="historical v0.12 release surface was rewritten as 0.14.0",
     ):
         compatibility.validate_release_identity()
 

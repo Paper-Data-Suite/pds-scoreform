@@ -17,8 +17,8 @@ from pathlib import Path
 
 from pip._vendor.packaging.utils import canonicalize_name, parse_wheel_filename
 
-CORE_VERSION = "0.6.5"
-CORE_WHEEL_SHA256 = "9ace75f17b23b7f0ed6a709d531af5120db43d0325b4148d26f2d6ba1d4b3c18"
+CORE_VERSION = "0.6.9"
+CORE_WHEEL_SHA256 = "1a0dd68593106c74a7dcb159cc642d424199f52708ea04385df129a430d3a9f4"
 
 
 class ResultsAnalysisWheelAcceptanceError(RuntimeError):

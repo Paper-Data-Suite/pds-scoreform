@@ -13,6 +13,7 @@ from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import inch
 from reportlab.pdfgen import canvas
 from reportlab.platypus import (
+    Flowable,
     Paragraph,
     SimpleDocTemplate,
     Spacer,
@@ -148,7 +149,7 @@ def _base_table(
     return table
 
 
-def _section_title(text: str, styles: dict[str, ParagraphStyle]) -> list[object]:
+def _section_title(text: str, styles: dict[str, ParagraphStyle]) -> list[Flowable]:
     return [
         Spacer(1, 3),
         _paragraph(text, styles["heading"]),
@@ -237,8 +238,8 @@ def _unaligned_paragraph(
 def _basis_story(
     statements: tuple[str, ...],
     styles: dict[str, ParagraphStyle],
-) -> list[object]:
-    story: list[object] = []
+) -> list[Flowable]:
+    story: list[Flowable] = []
     story.extend(_section_title("Report Basis", styles))
     for statement in statements:
         story.append(_paragraph(statement, styles["small"]))
@@ -248,13 +249,13 @@ def _basis_story(
 def _class_story(
     confirmed: ConfirmedResultsReportPlan,
     styles: dict[str, ParagraphStyle],
-) -> list[object]:
+) -> list[Flowable]:
     snapshot = confirmed.plan.snapshot
     analysis = snapshot.class_analysis
     assert analysis is not None
     assignment = snapshot.assignment
 
-    story: list[object] = [
+    story: list[Flowable] = [
         _paragraph("ScoreForm Results Analysis", styles["title"]),
         _metadata_table(
             [
@@ -408,13 +409,13 @@ def _class_story(
 def _student_story(
     confirmed: ConfirmedResultsReportPlan,
     styles: dict[str, ParagraphStyle],
-) -> list[object]:
+) -> list[Flowable]:
     snapshot = confirmed.plan.snapshot
     detail = snapshot.student_detail
     assert detail is not None
     assignment = snapshot.assignment
 
-    story: list[object] = [
+    story: list[Flowable] = [
         _paragraph("ScoreForm Student Detail", styles["title"]),
         _metadata_table(
             [
