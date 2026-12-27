@@ -23,8 +23,9 @@ from scoreform.work_paths import scoreform_work_paths
 
 # Core 0.6.8 advertises the classroom capability but is affected by #263.
 # Do not activate a shared WRITE surface based only on a capability or a
-# greater version. Fill this list only after exact corrected-release review.
-APPROVED_CLASSROOM_CORE_RELEASES: frozenset[str] = frozenset()
+# greater version. Core 0.6.9 is the exact reviewed #263 corrected release.
+# This enables the shared Core candidate path, not operational deployment.
+APPROVED_CLASSROOM_CORE_RELEASES: frozenset[str] = frozenset({"0.6.9"})
 _CLASSROOM = frozenset({"classroom.menu.v1", "classroom.roster_edits.v1"})
 _NOTES = frozenset({"terminal.notes_command.v1", "notes.records.v1", "notes.menu.v1"})
 
@@ -127,7 +128,7 @@ def visit_teacher_menu(
             return TeacherVisit(f"{feature} is unavailable with this Core build.")
         if not notes and version("pds-core") not in APPROVED_CLASSROOM_CORE_RELEASES:
             return TeacherVisit(
-                "Shared classroom writes are held pending corrected Core #263 release qualification. "
+                "Shared classroom writes are held: use a reviewed corrected Core release. "
                 "No ScoreForm roster-write fallback is available."
             )
         if notes:

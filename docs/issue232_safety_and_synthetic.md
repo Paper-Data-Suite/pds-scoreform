@@ -11,9 +11,11 @@ Keep #231 and #232 open until qualification and owner decisions are reconciled.
 - Route shared class/roster administration to Core's v1 public menu contract;
   no ScoreForm fallback writes. Core v0.6.8 advertises the contract but has
   the known stale-selection defect [Core #263](https://github.com/Paper-Data-Suite/pds-core/issues/263).
-  The classroom release allowlist is deliberately empty until the corrected
-  released artifact is reviewed and approved. Test-only injection of an exact
-  isolated candidate does not authorize operational activation.
+  The successor candidate allowlists only the reviewed corrected Core 0.6.9
+  release (wheel SHA256
+  `1a0dd68593106c74a7dcb159cc642d424199f52708ea04385df129a430d3a9f4`).
+  Unreviewed releases still refuse; native ScoreForm writes remain disabled.
+  This is candidate qualification, not operational or managed Suite activation.
 - The Home and Assignment Management safe menu boundaries can invoke Notes
   through the public Core command parser and capability check. No interception
   at free-text, answer, path, or confirmation prompts. Core owns save status.
@@ -77,3 +79,29 @@ python -I -B verify_issue231_synthetic_workload.py --lab <absolute-lab> --worksp
 The recipe writes a JSON receipt and input expectation manifest within the run,
 not to any shared or operational profile. No destructive cleanup, hosted CI,
 installation in the normal PDS environment, printer/scanner or release action.
+
+## Core 0.6.9 successor: combined installed rehearsal
+
+Use the exact candidate ScoreForm wheel and the authenticated released Core
+0.6.9 wheel in a lab-only environment. Do not alter any existing Claw
+development or operational environment. Keep managed Suite 0.2.0 on its
+supported pins unless Suite #75 separately admits the new composition.
+
+Execute the combined runner alongside the seed recipe in the same directory:
+
+```text
+python -I -B verify_issue232_core069_handoff.py --lab <absolute-lab> --workspace <absolute-new-workspace> --seed 231
+```
+
+This uses real installed ScoreForm Home option 3, Core's classroom controller,
+and Notes & Tasks at Home and Assignment Management under scripted interactive
+terminal I/O. The ten isolated cases exercise Back, actual roster addition,
+cancellation, environment/saved-preference/year drift at confirmation, Notes
+Back and save, assignment-menu Notes Back, and native ScoreForm roster-write
+refusal. It verifies canonical bytes and assignment-context retention or
+invalidation; each case has two independently seeded synthetic workspaces
+and an isolated profile. The digital lifecycle remains separate from the
+menu cases. Do not enable native ScoreForm writes on the basis of this run.
+The optional `--menu-only` is for focused troubleshooting, not the combined
+qualification receipt. Physical paper, native ARM64, and managed Suite remain
+separate gates.

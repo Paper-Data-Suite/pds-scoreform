@@ -39,10 +39,16 @@ def test_noninteractive_never_opens_shared_menu(tmp_path):
     assert not list(tmp_path.iterdir())
 
 
-def test_current_core_classroom_is_held_without_approved_release(tmp_path):
-    result = _visit(AssignmentContextSession())
-    assert "unavailable" in result.message or "held" in result.message
-    assert not list(tmp_path.iterdir())
+def test_exact_core_classroom_release_gate(tmp_path):
+    if metadata.version("pds-core") == "0.6.9":
+        session = _seed(tmp_path)
+        result = _visit(session)
+        assert "context refreshed" in result.message
+        assert session.active is not None
+    else:
+        result = _visit(AssignmentContextSession())
+        assert "unavailable" in result.message or "held" in result.message
+        assert not list(tmp_path.iterdir())
 
 
 @pytest.mark.parametrize("change", ["none", "assignment", "bad_receipt", "quit", "main"])

@@ -621,8 +621,9 @@ Assignment Management includes assignment creation, editing, and validation,
 answer-sheet generation, scan scoring, plain-paper A-D result entry, read-only
 assignment results viewing, QR decoding, and scan review. Roster Management
 retains viewing, validation and updating answer sheets; native class creation
-and edit saves are disabled. Shared classroom administration is held pending
-a corrected Core release (#263) and qualification; no legacy write fallback.
+and edit saves are disabled. Shared classroom administration is available in
+the candidate with the exact reviewed Core 0.6.9 release and v1 capabilities;
+other Core releases refuse with no legacy write fallback.
 Direct workspace and school-year CLI contracts remain. Notes & Tasks is offered
 only at safe interactive Home and Assignment Management menu choices, with
 Core capability checks and caller context revalidation. The scan-filing
