@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -43,6 +44,76 @@ from scoreform.templates import render_registered_answer_sheet_pdf
 from scoreform.work_paths import scoreform_work_paths, scoreform_work_ref
 
 
+def _deterministic_route_id_generator(seed: str):
+    """Yield reproducible distinct PDS2 route IDs for deterministic tests."""
+    counter = 0
+
+    def _next_id() -> str:
+        nonlocal counter
+        counter += 1
+        digest = hashlib.sha256(f"{seed}:{counter:04d}".encode("utf-8")).hexdigest()[:32]
+        return f"rt_{digest}"
+
+    return _next_id
+
+
+def _assert_single_completed_attempt(op, *, route_id: str, context: str):
+    """Assert exactly one completed attempt with full diagnostics on failure."""
+    assert op.batch is not None, f"{context} (route={route_id}): batch was None (op_error={op.operation_error})"
+    completed = op.batch.assembly_result.completed_attempts
+    if len(completed) != 1:
+        page_diags = [
+            (
+                p.source_page_number,
+                p.failure_stage,
+                p.decode_method,
+                type(p.error).__name__ if p.error else None,
+                str(p.error) if p.error else None,
+            )
+            for p in op.batch.dispatch_result.pages
+        ]
+        review_diags = (
+            [
+                (r.source_page_number, r.metadata.failure_category, r.metadata.failure_message)
+                for r in op.review.persisted
+            ]
+            if op.review is not None
+            else []
+        )
+        pytest.fail(
+            f"{context} (route={route_id}): expected 1 completed attempt, got {len(completed)}. "
+            f"page_diags={page_diags}, review_diags={review_diags}"
+        )
+    return completed[0]
+
+
+def _render_historical_single_l_qr_to_bgr(
+    tmp_path: Path,
+    assignment: dict,
+    student: dict,
+    route,
+    layout: AnswerSheetLayout,
+    *,
+    dpi: int = 200,
+) -> np.ndarray:
+    """Render an authentic historical single-QR ERROR_CORRECT_L vector PDF and rasterize it."""
+    from reportlab.lib.pagesizes import letter
+    from reportlab.pdfgen import canvas as rl_canvas
+
+    from scripts.generate_issue233_physical_qualification import (
+        _draw_historical_single_l_qr_page,
+    )
+
+    pdf_path = tmp_path / f"hist_vec_{layout.layout_id}_{route.locator.route_id}.pdf"
+    c = rl_canvas.Canvas(str(pdf_path), pagesize=letter)
+    c.setFillColorRGB(0, 0, 0)
+    c.setStrokeColorRGB(0, 0, 0)
+    _draw_historical_single_l_qr_page(c, assignment, student, route, layout)
+    c.showPage()
+    c.save()
+    return _render_pdf_pages_to_bgr(pdf_path, dpi=dpi)[0]
+
+
 def _setup_workspace_assignment(
     tmp_path: Path,
     *,
@@ -51,6 +122,8 @@ def _setup_workspace_assignment(
     layout_id: str = "standard_15q_abcd_v1",
     question_count: int = 15,
     student_ids: tuple[str, ...] = ("stu_01",),
+    route_id_seed: str | None = None,
+    explicit_route_ids: tuple[str, ...] | None = None,
 ):
     """Create a real ScoreForm workspace with registered answer sheets."""
     paths = scoreform_work_paths(tmp_path, class_id, assignment_id)
@@ -85,6 +158,12 @@ def _setup_workspace_assignment(
     paths.roster_path.parent.mkdir(parents=True, exist_ok=True)
     paths.roster_path.write_text("\n".join(roster_lines) + "\n", encoding="utf-8")
 
+    route_gen = (
+        _deterministic_route_id_generator(route_id_seed)
+        if route_id_seed is not None
+        else None
+    )
+    explicit_iter = iter(explicit_route_ids) if explicit_route_ids is not None else None
     routes_by_student = {}
     for index, student in enumerate(students, start=1):
         student_id = student["student_id"]
@@ -98,7 +177,20 @@ def _setup_workspace_assignment(
             reason="initial",
         )
         write_answer_sheet_record_set(tmp_path, paths.work_ref, records)
-        route_set = build_answer_sheet_route_set(paths.work_ref, records)
+        if explicit_iter is not None:
+            route_set = build_answer_sheet_route_set(
+                paths.work_ref,
+                records,
+                route_id_generator=lambda: next(explicit_iter),
+            )
+        elif route_gen is not None:
+            route_set = build_answer_sheet_route_set(
+                paths.work_ref,
+                records,
+                route_id_generator=route_gen,
+            )
+        else:
+            route_set = build_answer_sheet_route_set(paths.work_ref, records)
         persisted_routes = persist_answer_sheet_route_set(
             tmp_path, paths.work_ref, records, route_set
         )
@@ -251,14 +343,18 @@ def test_blocker_a_upright_and_rotated_sheets_produce_identical_scores_and_answe
     question_count: int,
 ) -> None:
     """End-to-end production pipeline: upright, 180-rotated, destroyed primary, historical L-level, and blank."""
+    # Pin the exact route_id that previously exposed INTER_NEAREST resampling failure
+    # under OpenCV-only decoding (both 4.13.0.92 and 5.1.0.95) when rotated 180 degrees.
     assignment, students, routes_by_student = _setup_workspace_assignment(
         tmp_path,
         layout_id=layout_id,
         question_count=question_count,
+        explicit_route_ids=("rt_47f821e7c9c32f1533b47cbefd90e285",),
     )
     layout = get_layout(layout_id)
     student = students[0]
     routes = routes_by_student[student["student_id"]]
+    route_id = routes[0].locator.route_id
     rendered_pdf = tmp_path / f"rendered_{layout_id}.pdf"
     render_registered_answer_sheet_pdf(rendered_pdf, assignment, ((student, routes),))
     base_img = _render_pdf_pages_to_bgr(rendered_pdf)[0]
@@ -310,21 +406,28 @@ def test_blocker_a_upright_and_rotated_sheets_produce_identical_scores_and_answe
     assert np_page.score == upright_page.score
     assert np_page.answers == upright_page.answers
 
-    # 4. Rotated 180 degrees historical single-QR (ERROR_CORRECT_L, no secondary QR)
-    historical = _obliterate_qr_region(marked_upright, layout, secondary=True, fill=255)
-    historical = _paint_qr_onto_region(
-        historical,
+    # 4. Rotated 180 degrees authentic historical single-QR vector PDF
+    # (ERROR_CORRECT_L, single primary QR, no secondary QR — avoids synthetic
+    # INTER_NEAREST bitmap resampling artifacts).
+    historical_base = _render_historical_single_l_qr_to_bgr(
+        tmp_path, assignment, student, routes[0], layout
+    )
+    historical = _mark_sheet_answers(
+        historical_base,
         layout,
-        routes[0].payload_text,
-        secondary=False,
-        error_correction=qrcode.constants.ERROR_CORRECT_L,
+        question_start=1,
+        question_end=question_count,
+        responses=responses,
     )
     hist_rot_png = tmp_path / f"rot_historical_{layout_id}.png"
     assert cv2.imwrite(str(hist_rot_png), cv2.rotate(historical, cv2.ROTATE_180))
     op_hist = execute_routed_scoring_operation(hist_rot_png, workspace_root=tmp_path)
-    assert op_hist.batch is not None
-    assert len(op_hist.batch.assembly_result.completed_attempts) == 1
-    hist_page = op_hist.batch.assembly_result.completed_attempts[0].observations[0].page_result
+    hist_attempt = _assert_single_completed_attempt(
+        op_hist,
+        route_id=route_id,
+        context=f"historical single-QR 180-deg vector PDF ({layout_id})",
+    )
+    hist_page = hist_attempt.observations[0].page_result
     assert hist_page.score == upright_page.score
     assert hist_page.answers == upright_page.answers
 
