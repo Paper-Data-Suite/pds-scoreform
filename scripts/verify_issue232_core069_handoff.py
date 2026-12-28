@@ -36,8 +36,19 @@ def require(condition, message):
 
 
 def snapshot(root: Path):
-    return {str(p.relative_to(root)): (sha256(p.read_bytes()).hexdigest() if p.is_file() else None)
+    return {p.relative_to(root).as_posix(): (sha256(p.read_bytes()).hexdigest() if p.is_file() else None)
             for p in root.rglob("*")}
+
+
+def require_unchanged(before, after, scope, name):
+    """Check a nonempty file baseline and detect additions, removals and edits."""
+    def select(files):
+        return {k: v for k, v in files.items()
+                if (scope in k if scope.startswith("/") else k.startswith(scope))}
+
+    baseline = select(before)
+    require(any(v is not None for v in baseline.values()), f"{name}: no files matched {scope}.")
+    require(baseline == select(after), f"{name}: content changed under {scope}.")
 
 
 def exercise(root: Path) -> dict:
@@ -154,10 +165,7 @@ def exercise(root: Path) -> dict:
             require("Changes saved." in transcript, f"{name}: no save receipt.")
             rows = load_class_roster(first, CLASS).students
             require(rows and rows[0] == original, f"{name}: namesake changed.")
-            def assignment_files(files):
-                return {k: v for k, v in files.items() if "/modules/scoreform/" in k}
-            before_work = assignment_files(initial_a)
-            require(before_work and before_work == assignment_files(after), f"{name}: work changed.")
+            require_unchanged(initial_a, after, "/modules/scoreform/", name)
             membership = history.query_enrollment_membership(first, CLASS, YEAR, "0002")
             require(membership.history_integrity == "coherent", f"{name}: damaged history.")
             if expected == "edit":
@@ -184,9 +192,7 @@ def exercise(root: Path) -> dict:
                     f"{name}: task not saved exactly or unexpectedly scoped.")
             require(context_retained, f"{name}: unchanged assignment context lost.")
             work = scoreform_work_paths(first, CLASS, WORK)
-            require(all(after[k] == initial_a[k] for k in initial_a
-                        if k.startswith("classes/")),
-                    f"{name}: class or ScoreForm data changed.")
+            require_unchanged(initial_a, after, "classes/", name)
             require(work.assignment_path.is_file(), f"{name}: assignment disappeared.")
         else:
             require(after == initial_a, f"{name}: unexpected workspace writes.")
